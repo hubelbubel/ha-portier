@@ -92,7 +92,7 @@ const STIL = `
 *{box-sizing:border-box}
 button,input,select{font:inherit;color:inherit}
 button{cursor:pointer}
-.app{display:flex;flex-direction:column;height:100vh;height:100dvh;max-width:640px;margin:0 auto}
+.app{display:flex;flex-direction:column;height:var(--hoehe,100dvh);max-width:640px;margin:0 auto}
 .kopf{display:flex;align-items:center;gap:6px;padding:10px 10px 4px 8px;min-height:56px}
 .marke{display:flex;align-items:center;gap:10px;flex:1;padding-left:8px}
 .marke span{font-family:"Portier Serif",Georgia,serif;font-size:25px;letter-spacing:-.01em}
@@ -178,8 +178,8 @@ p.unter{margin:6px 4px 0;font-size:13px;color:var(--leise)}
 .abschnitt{margin-top:10px;padding:16px 18px}
 .abschnitt h3{margin:0;font-size:16px;font-weight:500}
 select{height:40px;border-radius:12px;border:1px solid var(--linie);background:var(--flaeche-2);padding:0 10px}
-.schicht{position:fixed;inset:0;z-index:5;background:var(--grund);display:flex;flex-direction:column;animation:rein .22s cubic-bezier(.2,.7,.2,1)}
-.schicht .app{width:100%}
+.schicht{position:fixed;left:0;right:0;bottom:0;top:var(--oben,0px);z-index:5;background:var(--grund);display:flex;flex-direction:column;animation:rein .22s cubic-bezier(.2,.7,.2,1)}
+.schicht .app{width:100%;height:100%}
 .ikon{width:44px;height:44px;border:0;border-radius:22px;background:transparent;display:flex;align-items:center;justify-content:center;flex:none}
 .zurueck{height:44px;border:0;background:none;display:flex;align-items:center;gap:2px;padding:0 10px 0 4px;font-size:15px}
 .foto{position:relative;height:300px;border-radius:22px;overflow:hidden;background:var(--flaeche);margin-top:4px;display:flex;align-items:center;justify-content:center;color:var(--leise)}
@@ -258,6 +258,10 @@ class PortierPanel extends HTMLElement {
       }
     });
     this.shadowRoot.addEventListener("change", (e) => this._aenderung(e));
+    this._hoehe = () => this._hoeheAnpassen();
+    window.addEventListener("resize", this._hoehe);
+    window.visualViewport?.addEventListener("resize", this._hoehe);
+    requestAnimationFrame(this._hoehe);
     const halten = (e) => this._halten(e);
     for (const t of ["pointerdown", "pointerup", "pointerleave", "pointercancel"]) this.shadowRoot.addEventListener(t, halten);
     try {
@@ -281,7 +285,20 @@ class PortierPanel extends HTMLElement {
     if (ansicht || ereignis) this._zeichnen();
   }
 
+  // Sichtbare Höhe ab der Oberkante des Panels. In der iPhone-App beginnt das Panel unter
+  // der Statusleiste; 100vh/100dvh wäre dort um deren Höhe zu groß.
+  _hoeheAnpassen() {
+    const oben = Math.max(0, this.getBoundingClientRect().top);
+    const sicht = window.visualViewport?.height || window.innerHeight;
+    this.style.setProperty("--hoehe", `${Math.round(sicht - oben)}px`);
+    this.style.setProperty("--oben", `${Math.round(oben)}px`);
+  }
+
   disconnectedCallback() {
+    if (this._hoehe) {
+      window.removeEventListener("resize", this._hoehe);
+      window.visualViewport?.removeEventListener("resize", this._hoehe);
+    }
     if (this._abo) this._abo();
     this._abo = null;
     this._hass = null;
@@ -365,6 +382,7 @@ class PortierPanel extends HTMLElement {
 
   _zeichnen() {
     if (!this._stand) return;
+    this._hoeheAnpassen();
     this._signatur = this._statusSignatur();
     const nav = [["protokoll", "liste", "Protokoll"], ["klingel", "klingel", "Klingel"], ["personen", "personen", "Personen"], ["sicherheit", "schild", "Sicherheit"]];
     this.shadowRoot.querySelector(".nav").innerHTML = nav.map(([id, ic, name]) =>

@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.1.0b2 – 15.12.2026
+
+- Panel in der iPhone-App: Die Navigation unten wird nicht mehr abgeschnitten.
+
 ## 0.1.0b1 – 15.12.2026
 
 - Erste Vorabversion zum Ausprobieren an der eigenen Tür.

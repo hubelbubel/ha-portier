@@ -42,7 +42,7 @@ const ICON = {
 const icon = (name, groesse = 22) =>
   `<svg width="${groesse}" height="${groesse}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name]}</svg>`;
 
-const LOGO = '<svg width="30" height="30" viewBox="0 0 32 32" fill="none" stroke="var(--messing)" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M12.9 21.5A5.4 6.05 0 1 1 19.1 21.5"/><path d="M10.7 24.9A9.2 10.3 0 1 1 21.3 24.9"/><path d="M8.5 28.4A13 14.56 0 1 1 23.5 28.4"/><circle cx="16" cy="15.4" r="1.5" fill="var(--messing)" stroke="none"/><path d="M16 16.6v2.4"/></svg>';
+const LOGO = '<svg width="30" height="30" viewBox="0 0 256 256" fill="none" aria-hidden="true"><g stroke="var(--messing)" stroke-width="15" stroke-linecap="round"><path d="M112.6 152.4A24 24 0 1 1 143.4 152.4"/><path d="M102.8 171.3A45 45 0 0 1 102.8 96.7"/><path d="M114.1 91.2A45 45 0 0 1 153.2 171.3"/><path d="M95.0 191.2A66 66 0 0 1 66.0 111.4"/><path d="M74.6 95.2A66 66 0 0 1 177.0 89.8"/><path d="M187.3 105.1A66 66 0 0 1 161.0 191.2"/><path d="M87.2 210.8A87 87 0 0 1 41.8 146.1"/><path d="M41.8 121.9A87 87 0 0 1 149.0 49.6"/><path d="M171.5 58.7A87 87 0 0 1 214.2 146.1"/><path d="M207.5 169.4A87 87 0 0 1 168.8 210.8"/><path d="M70.8 225.6A108 108 0 0 1 38.5 73.6"/><path d="M58.6 51.3A108 108 0 0 1 185.2 42.4"/><path d="M208.3 61.7A108 108 0 0 1 185.2 225.6"/></g><circle cx="128" cy="128" r="11" fill="var(--messing)"/><path d="M128 134v14" stroke="var(--messing)" stroke-width="10" stroke-linecap="round"/></svg>';
 
 // Linien des großen Fingerabdrucks, innen nach außen
 const RILLEN = [

@@ -17,31 +17,31 @@ LIGHT = {"ink": "#1b1a17", "accent": "#94702f"}
 DARK = {"ink": "#ece8e1", "accent": "#d6b370"}
 
 
-# Linien des Fingerabdrucks aus dem Panel (innen nach außen), ohne die innerste
-RILLEN = (
-    "M100.6 137.8A17.4 20.9 0 1 1 118.0 138.0",
-    "M96.1 148.4A25.8 31.0 0 1 1 123.0 147.6",
-    "M94.0 160.6A34.2 41.0 0 0 1 74.8 130.5 M74.3 124.8A34.2 41.0 0 1 1 128.1 157.1",
-    "M86.6 169.4A42.6 51.1 0 0 1 92.3 77.7 M97.9 75.5A42.6 51.1 0 0 1 146.8 104.1 "
-    "M148.9 110.8A42.6 51.1 0 0 1 131.1 168.2",
-    "M84.0 181.3A51.0 61.2 0 0 1 57.8 140.7 M56.7 132.3A51.0 61.2 0 0 1 117.5 67.0 "
-    "M124.4 69.2A51.0 61.2 0 0 1 135.4 178.2",
-    "M73.9 188.0A59.4 71.3 0 0 1 48.5 141.4 M47.6 131.5A59.4 71.3 0 1 1 138.6 189.2",
-    "M64.8 194.8A67.8 81.4 0 0 1 113.4 49.7 M122.7 51.6A67.8 81.4 0 0 1 145.5 197.2",
-    "M62.0 207.1A76.2 91.4 0 0 1 33.8 103.3 M37.8 91.5A76.2 91.4 0 0 1 120.9 42.7 "
-    "M131.1 46.1A76.2 91.4 0 0 1 153.3 204.1",
+RINGE = (
+    "M112.6 152.4A24 24 0 1 1 143.4 152.4",
+    "M102.8 171.3A45 45 0 0 1 102.8 96.7",
+    "M114.1 91.2A45 45 0 0 1 153.2 171.3",
+    "M95.0 191.2A66 66 0 0 1 66.0 111.4",
+    "M74.6 95.2A66 66 0 0 1 177.0 89.8",
+    "M187.3 105.1A66 66 0 0 1 161.0 191.2",
+    "M87.2 210.8A87 87 0 0 1 41.8 146.1",
+    "M41.8 121.9A87 87 0 0 1 149.0 49.6",
+    "M171.5 58.7A87 87 0 0 1 214.2 146.1",
+    "M207.5 169.4A87 87 0 0 1 168.8 210.8",
+    "M70.8 225.6A108 108 0 0 1 38.5 73.6",
+    "M58.6 51.3A108 108 0 0 1 185.2 42.4",
+    "M208.3 61.7A108 108 0 0 1 185.2 225.6",
 )
 
 
 def svg(c: dict[str, str], size: int = 256) -> str:
-    """Fingerabdruck in Messing, in der Mitte ein Schlüsselloch."""
-    pfade = "".join(f'<path d="{d}"/>' for d in RILLEN)
+    """Fingerabdruck aus fünf gleichmäßig runden Linien mit Unterbrechungen, innen ein Schlüsselloch."""
+    pfade = "".join(f'<path d="{d}"/>' for d in RINGE)
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="{size}" height="{size}">'
-        '<g transform="translate(128 134) scale(1.3) translate(-110 -128)">'
-        f'<g fill="none" stroke="{c["accent"]}" stroke-width="6.5" stroke-linecap="round">{pfade}</g>'
-        f'<circle cx="109.5" cy="126" r="5.5" fill="{c["ink"]}"/>'
-        f'<path d="M109.5 129v9" stroke="{c["ink"]}" stroke-width="5" stroke-linecap="round"/></g></svg>'
+        f'<g fill="none" stroke="{c["accent"]}" stroke-width="12" stroke-linecap="round">{pfade}</g>'
+        f'<circle cx="128" cy="128" r="9" fill="{c["ink"]}"/>'
+        f'<path d="M128 133v14" stroke="{c["ink"]}" stroke-width="8" stroke-linecap="round"/></svg>'
     )
 
 

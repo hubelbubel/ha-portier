@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.1.0b3 – 15.12.2026
+
+- Neues Icon und Logo im Panel: runder Fingerabdruck, auch klein in der Integrationsübersicht klar zu erkennen.
+
 ## 0.1.0b2 – 15.12.2026
 
 - Panel in der iPhone-App: Die Navigation unten wird nicht mehr abgeschnitten.

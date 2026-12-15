@@ -1,0 +1,72 @@
+{
+  "domain": "portier",
+  "flow": [
+    {
+      "device_id": "demo"
+    }
+  ],
+  "settle_s": 3,
+  "shots": [
+    {
+      "name": "panel-handy-protokoll",
+      "path": "/portier",
+      "size": [
+        390,
+        844
+      ],
+      "dark": true
+    },
+    {
+      "name": "panel-handy-ereignis",
+      "path": "/portier?ereignis=unbekannt",
+      "size": [
+        390,
+        844
+      ],
+      "dark": true
+    },
+    {
+      "name": "panel-handy-personen",
+      "path": "/portier?ansicht=personen",
+      "size": [
+        390,
+        844
+      ],
+      "dark": true
+    },
+    {
+      "name": "panel-handy-sicherheit",
+      "path": "/portier?ansicht=sicherheit",
+      "size": [
+        390,
+        844
+      ],
+      "dark": true
+    },
+    {
+      "name": "panel-handy-hell",
+      "path": "/portier",
+      "size": [
+        390,
+        844
+      ]
+    },
+    {
+      "name": "panel-tablet-personen",
+      "path": "/portier?ansicht=personen",
+      "size": [
+        820,
+        1180
+      ],
+      "dark": true
+    },
+    {
+      "name": "ha-handy-integration",
+      "path": "/config/integrations/integration/portier",
+      "size": [
+        390,
+        844
+      ]
+    }
+  ]
+}

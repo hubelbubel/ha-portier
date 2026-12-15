@@ -1,0 +1,9 @@
+# Testumgebung: Home Assistant 2026.10 mit den Bibliotheken der Kamera-Integration
+pytest-homeassistant-custom-component==0.13.375
+PyTurboJPEG==1.8.3
+home-assistant-frontend==20260930.5
+aiousbwatcher==1.1.2
+serialx==1.11.0
+psutil-home-assistant==0.0.1
+ruff==0.17.6
+mypy==2.4.1

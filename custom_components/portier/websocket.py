@@ -1,0 +1,259 @@
+"""Websocket-Befehle für das Panel. Verwalten dürfen nur Administratoren, öffnen alle."""
+
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from functools import wraps
+from typing import Any
+
+from homeassistant.components import websocket_api
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
+import probatio
+
+from . import geraet as g
+from .const import DOMAIN, SIGNAL_AKTUALISIERT
+from .coordinator import PortierCoordinator
+
+type Befehl = Callable[
+    [HomeAssistant, websocket_api.ActiveConnection, dict[str, Any], PortierCoordinator],
+    Awaitable[None],
+]
+
+
+def _mit_portier(
+    func: Befehl,
+) -> Callable[[HomeAssistant, websocket_api.ActiveConnection, dict[str, Any]], Awaitable[None]]:
+    """Sucht den eingerichteten Portier und wandelt Fehler in Websocket-Fehler um."""
+
+    @wraps(func)
+    async def wrapper(
+        hass: HomeAssistant, connection: websocket_api.ActiveConnection, msg: dict[str, Any]
+    ) -> None:
+        eintraege = hass.config_entries.async_loaded_entries(DOMAIN)
+        if not eintraege:
+            connection.send_error(msg["id"], "nicht_eingerichtet", "Portier ist nicht eingerichtet")
+            return
+        coordinator: PortierCoordinator = eintraege[0].runtime_data
+        try:
+            await func(hass, connection, msg, coordinator)
+        except g.VerzeichnisFehler as err:
+            connection.send_error(msg["id"], err.schluessel, err.schluessel)
+        except HomeAssistantError as err:
+            connection.send_error(msg["id"], "ha_fehler", str(err))
+
+    return wrapper
+
+
+@websocket_api.websocket_command({probatio.Required("type"): "portier/stand"})
+@websocket_api.async_response
+@_mit_portier
+async def ws_stand(
+    hass: HomeAssistant,
+    conn: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    p: PortierCoordinator,
+) -> None:
+    conn.send_result(msg["id"], p.stand())
+
+
+@websocket_api.websocket_command({probatio.Required("type"): "portier/abonnieren"})
+@websocket_api.async_response
+@_mit_portier
+async def ws_abonnieren(
+    hass: HomeAssistant,
+    conn: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    p: PortierCoordinator,
+) -> None:
+    @callback
+    def senden() -> None:
+        conn.send_message(websocket_api.event_message(msg["id"], {"typ": "aktualisiert"}))
+
+    conn.subscriptions[msg["id"]] = async_dispatcher_connect(hass, SIGNAL_AKTUALISIERT, senden)
+    conn.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({probatio.Required("type"): "portier/oeffnen"})
+@websocket_api.async_response
+@_mit_portier
+async def ws_oeffnen(
+    hass: HomeAssistant,
+    conn: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    p: PortierCoordinator,
+) -> None:
+    await p.oeffnen()
+    conn.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): "portier/person/speichern",
+        probatio.Optional("person_id"): str,
+        probatio.Required("name"): str,
+        probatio.Optional("gueltig_bis"): probatio.Any(str, None),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+@_mit_portier
+async def ws_person_speichern(
+    hass: HomeAssistant,
+    conn: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    p: PortierCoordinator,
+) -> None:
+    person = p.verzeichnis.person_speichern(
+        msg["name"], msg.get("person_id"), msg.get("gueltig_bis") or None
+    )
+    p.geaendert()
+    conn.send_result(msg["id"], {"person_id": person.id})
+
+
+@websocket_api.websocket_command(
+    {probatio.Required("type"): "portier/person/loeschen", probatio.Required("person_id"): str}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+@_mit_portier
+async def ws_person_loeschen(
+    hass: HomeAssistant,
+    conn: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    p: PortierCoordinator,
+) -> None:
+    await p.person_loeschen(msg["person_id"])
+    conn.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): "portier/finger/zuordnen",
+        probatio.Required("finger_id"): int,
+        probatio.Required("person_id"): str,
+        probatio.Required("finger"): probatio.In(g.FINGER),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+@_mit_portier
+async def ws_finger_zuordnen(
+    hass: HomeAssistant,
+    conn: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    p: PortierCoordinator,
+) -> None:
+    p.verzeichnis.finger_zuordnen(msg["finger_id"], msg["person_id"], msg["finger"])
+    p.geaendert()
+    conn.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {probatio.Required("type"): "portier/finger/loeschen", probatio.Required("finger_id"): int}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+@_mit_portier
+async def ws_finger_loeschen(
+    hass: HomeAssistant,
+    conn: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    p: PortierCoordinator,
+) -> None:
+    await p.finger_loeschen(msg["finger_id"])
+    conn.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): "portier/anlernen/start",
+        probatio.Required("person_id"): str,
+        probatio.Required("finger"): probatio.In(g.FINGER),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+@_mit_portier
+async def ws_anlernen_start(
+    hass: HomeAssistant,
+    conn: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    p: PortierCoordinator,
+) -> None:
+    lauf = await p.anlernen_starten(msg["person_id"], msg["finger"])
+    conn.send_result(msg["id"], {"finger_id": lauf.finger_id})
+
+
+@websocket_api.websocket_command({probatio.Required("type"): "portier/anlernen/abbrechen"})
+@websocket_api.require_admin
+@websocket_api.async_response
+@_mit_portier
+async def ws_anlernen_abbrechen(
+    hass: HomeAssistant,
+    conn: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    p: PortierCoordinator,
+) -> None:
+    await p.anlernen_abbrechen()
+    conn.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): "portier/einstellungen",
+        probatio.Optional("aufbewahrung_tage"): probatio.All(int, probatio.Range(min=1, max=365)),
+        probatio.Optional("fotos_bei"): [probatio.In(g.ARTEN)],
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+@_mit_portier
+async def ws_einstellungen(
+    hass: HomeAssistant,
+    conn: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    p: PortierCoordinator,
+) -> None:
+    e = p.verzeichnis.einstellungen
+    if "aufbewahrung_tage" in msg:
+        e.aufbewahrung_tage = msg["aufbewahrung_tage"]
+    if "fotos_bei" in msg:
+        e.fotos_bei = list(dict.fromkeys(msg["fotos_bei"]))
+    p.geaendert()
+    conn.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {probatio.Required("type"): "portier/ereignis/loeschen", probatio.Required("ereignis_id"): str}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+@_mit_portier
+async def ws_ereignis_loeschen(
+    hass: HomeAssistant,
+    conn: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    p: PortierCoordinator,
+) -> None:
+    await p.ereignis_loeschen(msg["ereignis_id"])
+    conn.send_result(msg["id"])
+
+
+@callback
+def async_register(hass: HomeAssistant) -> None:
+    for befehl in (
+        ws_stand,
+        ws_abonnieren,
+        ws_oeffnen,
+        ws_person_speichern,
+        ws_person_loeschen,
+        ws_finger_zuordnen,
+        ws_finger_loeschen,
+        ws_anlernen_start,
+        ws_anlernen_abbrechen,
+        ws_einstellungen,
+        ws_ereignis_loeschen,
+    ):
+        websocket_api.async_register_command(hass, befehl)

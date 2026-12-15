@@ -1,0 +1,85 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Portier einrichten",
+        "description": "Wähle den ESP mit dem Fingerabdrucksensor und, falls vorhanden, die Kamera an der Tür.",
+        "data": {
+          "device_id": "Fingerabdruck-ESP",
+          "camera": "Kamera an der Haustür"
+        },
+        "data_description": {
+          "device_id": "Das ESPHome-Gerät mit dem Fingerabdrucksensor. Portier sucht dort die Entitäten „Fingerabdruck“ und „Door Fingerprint Last Finger ID“ sowie die Aktionen zum Anlernen und Löschen.",
+          "camera": "Optional. Bei Zugängen, unbekannten Fingern und Klingeln speichert Portier ein Foto, nur lokal in Home Assistant."
+        }
+      },
+      "reconfigure": {
+        "title": "Portier ändern",
+        "data": {
+          "device_id": "Fingerabdruck-ESP",
+          "camera": "Kamera an der Haustür"
+        },
+        "data_description": {
+          "device_id": "Das ESPHome-Gerät mit dem Fingerabdrucksensor. Portier sucht dort die Entitäten „Fingerabdruck“ und „Door Fingerprint Last Finger ID“ sowie die Aktionen zum Anlernen und Löschen.",
+          "camera": "Optional. Bei Zugängen, unbekannten Fingern und Klingeln speichert Portier ein Foto, nur lokal in Home Assistant."
+        }
+      }
+    },
+    "error": {
+      "keine_entitaeten": "An diesem Gerät fehlen die Entitäten „Fingerabdruck“ (Event) und „Door Fingerprint Last Finger ID“. Ist die ESPHome-Konfiguration aus der README geflasht?",
+      "keine_aktionen": "Die ESPHome-Aktionen „enroll“ und „delete“ fehlen. Sie müssen in der ESPHome-Konfiguration unter „api: actions:“ stehen.",
+      "kamera_fehlt": "Diese Kamera gibt es nicht."
+    },
+    "abort": {
+      "already_configured": "Portier ist schon eingerichtet.",
+      "single_instance_allowed": "Portier ist schon eingerichtet.",
+      "reconfigure_successful": "Die Einstellungen wurden geändert.",
+      "unique_id_mismatch": "Ein anderer ESP lässt sich nur durch Löschen und neu Einrichten wählen."
+    }
+  },
+  "device": {
+    "portier": {
+      "name": "Portier"
+    }
+  },
+  "entity": {
+    "event": {
+      "ereignis": {
+        "name": "Ereignis",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "zugang": "Zugang",
+              "unbekannt": "Unbekannter Finger",
+              "abgelehnt": "Abgelehnt",
+              "sperre": "Sperre",
+              "klingel": "Klingel"
+            }
+          }
+        }
+      }
+    },
+    "sensor": {
+      "zuletzt_von": {
+        "name": "Zuletzt geöffnet von"
+      },
+      "zuletzt_um": {
+        "name": "Zuletzt geöffnet"
+      },
+      "fehlversuche": {
+        "name": "Fehlversuche"
+      }
+    }
+  },
+  "exceptions": {
+    "esp_fehlt": {
+      "message": "Der Fingerabdruck-ESP oder seine Entitäten sind nicht da."
+    },
+    "esp_aktion_fehlt": {
+      "message": "Die ESPHome-Aktion „{aktion}“ fehlt am Fingerabdruck-ESP."
+    },
+    "kein_tueroeffner": {
+      "message": "Am ESP gibt es keinen Schalter „Eingangstüre Summer“."
+    }
+  }
+}

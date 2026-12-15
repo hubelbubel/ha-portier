@@ -1,0 +1,9 @@
+__pycache__/
+.pytest_cache/
+*.pyc
+/shots/
+.coverage
+.venv/
+.mypy_cache/
+.ruff_cache/
+esphome/secrets.yaml

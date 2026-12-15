@@ -1,0 +1,92 @@
+# Selbsteinschätzung. Die Doku-Regeln beziehen sich auf die README (keine Seite auf home-assistant.io).
+rules:
+  # Bronze
+  action-setup:
+    status: exempt
+    comment: Keine eigenen Aktionen; das Panel nutzt Websocket-Befehle.
+  appropriate-polling:
+    status: exempt
+    comment: Kein Abfragen, Portier reagiert auf Zustandsänderungen der ESPHome-Entitäten.
+  brands: done
+  common-modules: done
+  config-flow-test-coverage: done
+  config-flow: done
+  dependency-transparency: done
+  docs-actions:
+    status: exempt
+    comment: Keine eigenen Aktionen.
+  docs-high-level-description: done
+  docs-installation-instructions: done
+  docs-removal-instructions: done
+  entity-event-setup: done
+  entity-unique-id: done
+  has-entity-name: done
+  runtime-data: done
+  test-before-configure: done
+  test-before-setup: done
+  unique-config-entry: done
+  # Silber
+  action-exceptions: done
+  config-entry-unloading: done
+  docs-configuration-parameters:
+    status: exempt
+    comment: Kein Optionsfluss; Einstellungen im Panel.
+  docs-installation-parameters: done
+  entity-unavailable:
+    status: todo
+    comment: Die Portier-Entitäten zeigen nicht an, wenn der ESP offline ist; das Panel schon.
+  integration-owner: done
+  log-when-unavailable:
+    status: todo
+    comment: Kein eigener Hinweis im Protokoll, wenn der ESP verschwindet.
+  parallel-updates: done
+  reauthentication-flow:
+    status: exempt
+    comment: Keine Anmeldung.
+  test-coverage: done
+  # Gold
+  devices: done
+  diagnostics: done
+  discovery:
+    status: exempt
+    comment: Baut auf einem vorhandenen ESPHome-Gerät auf.
+  discovery-update-info:
+    status: exempt
+    comment: Keine Erkennung.
+  docs-data-update: done
+  docs-examples:
+    status: todo
+    comment: Noch keine Beispiel-Automationen in der README.
+  docs-known-limitations: done
+  docs-supported-devices: done
+  docs-supported-functions: done
+  docs-troubleshooting:
+    status: todo
+    comment: Noch kein Abschnitt zur Fehlersuche.
+  docs-use-cases: done
+  dynamic-devices:
+    status: exempt
+    comment: Ein Eintrag, ein Dienst-Gerät.
+  entity-category: done
+  entity-device-class: done
+  entity-disabled-by-default:
+    status: exempt
+    comment: Nur drei Entitäten, alle nützlich.
+  entity-translations: done
+  exception-translations: done
+  icon-translations: done
+  reconfiguration-flow: done
+  repair-issues:
+    status: todo
+    comment: Hinweis bei fehlenden ESPHome-Entitäten wäre sinnvoll.
+  stale-devices:
+    status: exempt
+    comment: Ein Eintrag, ein Dienst-Gerät.
+  # Platin
+  async-dependency:
+    status: exempt
+    comment: Keine externe Bibliothek.
+  inject-websession:
+    status: exempt
+    comment: Keine Netzwerkverbindung.
+  strict-typing: done

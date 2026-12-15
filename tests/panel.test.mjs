@@ -1,0 +1,65 @@
+// Tests der Panel-Hilfsfunktionen: node --test tests/*.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  bandProzent, beschreibung, filtern, gruppieren, tagName, tagesZahlen, tuerZustand, zahlenText, zusammenfassen,
+} from "../custom_components/portier/frontend/logik.js";
+
+const jetzt = new Date(2026, 11, 15, 9, 0);
+const um = (tag, h, m) => new Date(2026, 11, tag, h, m).toISOString();
+const ereignisse = [
+  { id: "a", zeit: um(15, 8, 42), art: "zugang", person: "Alex", finger: "rechts_daumen", finger_id: 1, bild: true },
+  { id: "k", zeit: um(15, 8, 15), art: "klingel", bild: true },
+  { id: "u3", zeit: um(15, 7, 58), art: "unbekannt", bild: true },
+  { id: "u2", zeit: um(15, 7, 57), art: "unbekannt", bild: false },
+  { id: "u1", zeit: um(15, 7, 57), art: "unbekannt", bild: false },
+  { id: "s", zeit: um(15, 7, 31), art: "zugang", person: null, finger: null, finger_id: 9 },
+  { id: "g", zeit: um(14, 16, 12), art: "zugang", person: "Putzhilfe", finger: "rechts_mittel", finger_id: 5 },
+];
+
+test("unbekannte Finger kurz hintereinander werden ein Eintrag", () => {
+  const z = zusammenfassen(ereignisse);
+  const u = z.find((e) => e.art === "unbekannt");
+  assert.equal(u.versuche.length, 3);
+  assert.equal(u.bild_id, "u3");
+  assert.equal(z.length, 5);
+});
+
+test("Tage heißen Heute, Gestern und sonst mit Datum", () => {
+  assert.equal(tagName(um(15, 1, 0), jetzt), "Heute");
+  assert.equal(tagName(um(14, 23, 0), jetzt), "Gestern");
+  assert.equal(tagName(um(12, 10, 0), jetzt), "Sa, 12.12.");
+  assert.deepEqual(gruppieren(zusammenfassen(ereignisse), jetzt).map((g) => g.name), ["Heute", "Gestern"]);
+});
+
+test("Zahlen des Tages", () => {
+  const z = tagesZahlen(ereignisse, jetzt);
+  assert.deepEqual(z, { zugaenge: 2, unbekannt: 1, klingeln: 1 });
+  assert.equal(zahlenText(z), "2 Zugänge · 1 unbekannt · 1× geklingelt");
+  assert.equal(zahlenText({ zugaenge: 1, unbekannt: 0, klingeln: 0 }), "1 Zugang");
+});
+
+test("Beschreibungen", () => {
+  const z = zusammenfassen(ereignisse);
+  assert.deepEqual(beschreibung(z[0]), { titel: "Alex", unter: "Daumen rechts · geöffnet", ton: "gut" });
+  assert.equal(beschreibung(z.find((e) => e.art === "unbekannt")).unter, "3 Versuche · mit Foto");
+  assert.equal(beschreibung(z.find((e) => e.id === "s")).titel, "Finger 9");
+  assert.equal(beschreibung(ereignisse[1], ereignisse).unter, "Nicht geöffnet");
+  const kurzDanach = [{ zeit: um(15, 8, 18), art: "zugang", person: "Alex" }, ereignisse[1]];
+  assert.equal(beschreibung(ereignisse[1], kurzDanach).unter, "Danach geöffnet von Alex");
+});
+
+test("Filter und Tagesband", () => {
+  assert.equal(filtern(ereignisse, "unbekannt").length, 3);
+  assert.equal(filtern(ereignisse, "klingel").length, 1);
+  assert.equal(bandProzent(um(15, 14, 0)), 50);
+  assert.equal(bandProzent(um(15, 3, 0)), 0);
+  assert.equal(bandProzent(um(15, 23, 30)), 100);
+});
+
+test("Zustand der Tür", () => {
+  assert.equal(tuerZustand({ online: false, aktiv: true, gesperrt: false }).titel, "Nicht erreichbar");
+  assert.equal(tuerZustand({ online: true, aktiv: true, gesperrt: true }).titel, "Gesperrt");
+  assert.equal(tuerZustand({ online: true, aktiv: false }).titel, "Finger aus");
+  assert.equal(tuerZustand({}).titel, "Bereit");
+});

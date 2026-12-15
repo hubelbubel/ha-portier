@@ -1,0 +1,85 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Set up Portier",
+        "description": "Choose the ESP with the fingerprint reader and, if available, the door camera.",
+        "data": {
+          "device_id": "Fingerprint ESP",
+          "camera": "Front door camera"
+        },
+        "data_description": {
+          "device_id": "The ESPHome device with the fingerprint reader. Portier looks there for the entities “Fingerabdruck” and “Door Fingerprint Last Finger ID” and the enroll and delete actions.",
+          "camera": "Optional. On access, unknown fingers and doorbell rings Portier stores a photo, locally in Home Assistant only."
+        }
+      },
+      "reconfigure": {
+        "title": "Change Portier",
+        "data": {
+          "device_id": "Fingerprint ESP",
+          "camera": "Front door camera"
+        },
+        "data_description": {
+          "device_id": "The ESPHome device with the fingerprint reader. Portier looks there for the entities “Fingerabdruck” and “Door Fingerprint Last Finger ID” and the enroll and delete actions.",
+          "camera": "Optional. On access, unknown fingers and doorbell rings Portier stores a photo, locally in Home Assistant only."
+        }
+      }
+    },
+    "error": {
+      "keine_entitaeten": "This device lacks the entities “Fingerabdruck” (event) and “Door Fingerprint Last Finger ID”. Is the ESPHome configuration from the README flashed?",
+      "keine_aktionen": "The ESPHome actions “enroll” and “delete” are missing. They must be defined in the device configuration.",
+      "kamera_fehlt": "This camera does not exist."
+    },
+    "abort": {
+      "already_configured": "Portier is already configured.",
+      "single_instance_allowed": "Portier is already configured.",
+      "reconfigure_successful": "The settings were changed.",
+      "unique_id_mismatch": "A different ESP can only be chosen by removing and adding Portier again."
+    }
+  },
+  "device": {
+    "portier": {
+      "name": "Portier"
+    }
+  },
+  "entity": {
+    "event": {
+      "ereignis": {
+        "name": "Event",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "zugang": "Access",
+              "unbekannt": "Unknown finger",
+              "abgelehnt": "Denied",
+              "sperre": "Lockout",
+              "klingel": "Doorbell"
+            }
+          }
+        }
+      }
+    },
+    "sensor": {
+      "zuletzt_von": {
+        "name": "Last opened by"
+      },
+      "zuletzt_um": {
+        "name": "Last opened"
+      },
+      "fehlversuche": {
+        "name": "Failed attempts"
+      }
+    }
+  },
+  "exceptions": {
+    "esp_fehlt": {
+      "message": "The fingerprint ESP or its entities are missing."
+    },
+    "esp_aktion_fehlt": {
+      "message": "The ESPHome action “{aktion}” is missing on the fingerprint ESP."
+    },
+    "kein_tueroeffner": {
+      "message": "The ESP has no switch “Eingangstüre Summer”."
+    }
+  }
+}

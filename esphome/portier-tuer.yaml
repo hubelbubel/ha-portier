@@ -1,0 +1,411 @@
+# ============================================================
+# Portier – ESPHome-Konfiguration für den Fingerabdruck-ESP
+#
+# ESP32 + Grow R503 (UART) + Relais für den Türsummer + Klingeleingang.
+# Gegenstück zur Home-Assistant-Integration Portier: Portier findet die
+# Entitäten über ihre Namen. Namen deshalb nicht ändern (siehe README,
+# Abschnitt „ESPHome“). Pins an die eigene Verdrahtung anpassen.
+#
+# Zugangsdaten stehen nur in der secrets.yaml (Vorlage: secrets.example.yaml).
+# Der Türöffner funktioniert auch ohne Home Assistant: die Prüfung des
+# Fingers und das Schalten des Relais passieren auf dem ESP.
+# ============================================================
+
+substitutions:
+  max_fehlversuche: "10"       # so viele unbekannte Finger -> Sperre
+  sperrdauer: 5min             # Dauer der Sperre
+  fehlversuch_verfall: 10min   # Zähler verfällt, wenn so lange kein Fehlversuch kam
+  summer_dauer: 2s
+
+esphome:
+  name: "esp32-eingangstuere"
+  friendly_name: esp32-eingangstuere
+  on_boot:                     # definierter Startzustand
+    priority: -100
+    then:
+      - text_sensor.template.publish:
+          id: fingerprint_state
+          state: "Bereit"
+
+esp32:
+  board: esp32dev
+  framework:
+    type: arduino
+
+logger:
+
+# Key in secrets.yaml; kein Reboot alle 15 min, wenn HA mal weg ist
+api:
+  encryption:
+    key: !secret eingangstuere_api_key
+  reboot_timeout: 0s
+  actions:
+    - action: enroll
+      variables:
+        finger_id: int
+        num_scans: int
+      then:
+        - fingerprint_grow.enroll:
+            finger_id: !lambda 'return finger_id;'
+            num_scans: !lambda 'return num_scans;'
+    # enroll_next entfernt. fingerprint_count als nächste ID ist nur
+    # korrekt, solange die IDs lückenlos 0..n-1 sind. Nach einem "delete" in der
+    # Mitte überschreibt enroll_next stillschweigend einen bestehenden Finger.
+    # -> IDs bewusst vergeben und in HA eine Namensliste pflegen.
+    - action: cancel_enroll
+      then:
+        - fingerprint_grow.cancel_enroll:
+    - action: delete
+      variables:
+        finger_id: int
+      then:
+        - fingerprint_grow.delete:
+            finger_id: !lambda 'return finger_id;'
+    - action: delete_all
+      then:
+        - fingerprint_grow.delete_all:
+
+ota:
+  - platform: esphome
+    encryption:                # nutzt den API-Key (ab ESPHome 2026.9)
+      # Nur beim Key-Wechsel: alten Key hier eintragen, flashen,
+      # danach diese Zeile wieder löschen.
+      # old_key: !secret eingangstuere_api_key_alt
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  ap:
+    ssid: "Esp32-eingangstuere"
+    password: !secret eingangstuere_ap_password   # lang & zufällig (20+ Zeichen)
+
+# Captive Portal bewusst aus. Bei einem Türöffner soll niemand vor
+# der Tür per WLAN-Störung den Fallback-AP erzwingen und dann übers Portal
+# die Konfiguration ändern können. OTA über den AP geht weiterhin (verschlüsselt).
+# captive_portal:
+
+# ------------------------------------------------------------
+# Zustand für die Brute-Force-Sperre
+# ------------------------------------------------------------
+globals:
+  - id: failed_attempts
+    type: int
+    restore_value: false
+    initial_value: '0'
+  - id: locked_out
+    type: bool
+    restore_value: false
+    initial_value: 'false'
+
+script:
+  # Status-Text nach ein paar Sekunden zurücksetzen, damit HA auch bei
+  # gleichem Ergebnis zweimal hintereinander eine Änderung sieht
+  - id: reset_state
+    mode: restart
+    then:
+      - delay: 10s
+      - if:
+          condition:
+            lambda: 'return !id(locked_out);'
+          then:
+            - text_sensor.template.publish:
+                id: fingerprint_state
+                state: "Bereit"
+
+  - id: reset_failed_attempts
+    mode: restart
+    then:
+      - delay: ${fehlversuch_verfall}
+      - globals.set:
+          id: failed_attempts
+          value: '0'
+
+  - id: start_lockout
+    mode: restart
+    then:
+      - globals.set:
+          id: locked_out
+          value: 'true'
+      - event.trigger:
+          id: fingerprint_event
+          event_type: lockout
+      - text_sensor.template.publish:
+          id: fingerprint_state
+          state: "Gesperrt (zu viele Fehlversuche)"
+      - delay: ${sperrdauer}
+      - globals.set:
+          id: locked_out
+          value: 'false'
+      - globals.set:
+          id: failed_attempts
+          value: '0'
+      - text_sensor.template.publish:
+          id: fingerprint_state
+          state: "Bereit"
+
+uart:
+  tx_pin: GPIO17
+  rx_pin: GPIO16
+  baud_rate: 57600
+
+fingerprint_grow:
+  sensing_pin:
+    number: GPIO4
+    mode: INPUT_PULLUP
+
+  # Empfohlen: Sensor-Passwort. Ohne Passwort kann jemand das Kabel
+  # abklemmen und mit einem USB-UART-Adapter einen eigenen Finger anlernen.
+  #   Schritt 1 – einmal flashen:   new_password: !secret fingerprint_password
+  #   Schritt 2 – danach ersetzen:  password: !secret fingerprint_password
+  # ACHTUNG: Passwort vergessen = Sensor unbrauchbar. Gut aufheben!
+  # In secrets.yaml als 0x + 8 Hex-Ziffern, z. B. aus: openssl rand -hex 4
+
+  on_finger_scan_start:
+    - fingerprint_grow.aura_led_control:
+        state: FLASHING
+        speed: 30
+        color: PURPLE
+        count: 5
+
+  # Öffnen nur, wenn aktiv und nicht gesperrt
+  on_finger_scan_matched:
+    - if:
+        condition:
+          or:
+            - lambda: 'return id(locked_out);'
+            - switch.is_off: fingerprint_enabled
+        then:
+          - fingerprint_grow.aura_led_control:
+              state: FLASHING
+              speed: 25
+              color: RED
+              count: 4
+          - event.trigger:
+              id: fingerprint_event
+              event_type: denied
+          - text_sensor.template.publish:
+              id: fingerprint_state
+              state: !lambda |-
+                return std::string(id(locked_out) ? "Gesperrt - Finger ignoriert"
+                                                  : "Deaktiviert - Finger ignoriert");
+          - script.execute: reset_state
+        else:
+          - switch.turn_on: door_opener
+          - globals.set:
+              id: failed_attempts
+              value: '0'
+          - fingerprint_grow.aura_led_control:
+              state: BREATHING
+              speed: 200
+              color: BLUE
+              count: 1
+          - event.trigger:
+              id: fingerprint_event
+              event_type: matched
+          - text_sensor.template.publish:
+              id: fingerprint_state
+              state: !lambda 'return "Finger " + std::to_string(finger_id) + " erkannt";'
+          - script.execute: reset_state
+
+  # Fehlversuche zählen -> Sperre
+  on_finger_scan_unmatched:
+    - globals.set:
+        id: failed_attempts
+        value: !lambda 'return id(failed_attempts) + 1;'
+    - script.execute: reset_failed_attempts
+    - fingerprint_grow.aura_led_control:
+        state: FLASHING
+        speed: 25
+        color: RED
+        count: 2
+    - event.trigger:
+        id: fingerprint_event
+        event_type: unmatched
+    - text_sensor.template.publish:
+        id: fingerprint_state
+        state: "Unbekannter Finger"
+    - script.execute: reset_state
+    - if:
+        condition:
+          lambda: 'return id(failed_attempts) >= ${max_fehlversuche} && !id(locked_out);'
+        then:
+          - script.execute: start_lockout
+
+  # Rückmeldung bei schlechtem Scan (zählt nicht als Fehlversuch)
+  on_finger_scan_invalid:
+    - fingerprint_grow.aura_led_control:
+        state: FLASHING
+        speed: 15
+        color: PURPLE
+        count: 2
+    - text_sensor.template.publish:
+        id: fingerprint_state
+        state: "Scan fehlgeschlagen"
+    - script.execute: reset_state
+
+  on_finger_scan_misplaced:
+    - fingerprint_grow.aura_led_control:
+        state: FLASHING
+        speed: 15
+        color: PURPLE
+        count: 2
+    - text_sensor.template.publish:
+        id: fingerprint_state
+        state: "Finger nicht richtig aufgelegt"
+    - script.execute: reset_state
+
+  on_enrollment_scan:
+    - fingerprint_grow.aura_led_control:
+        state: FLASHING
+        speed: 25
+        color: BLUE
+        count: 2
+    - fingerprint_grow.aura_led_control:
+        state: ALWAYS_ON
+        speed: 0
+        color: PURPLE
+        count: 0
+    - text_sensor.template.publish:
+        id: fingerprint_state
+        state: !lambda 'return "Anlernen ID " + std::to_string(finger_id) + ": Scan " + std::to_string(scan_num) + " ok";'
+
+  on_enrollment_done:
+    - fingerprint_grow.aura_led_control:
+        state: BREATHING
+        speed: 100
+        color: BLUE
+        count: 2
+    - text_sensor.template.publish:
+        id: fingerprint_state
+        state: !lambda 'return "Finger " + std::to_string(finger_id) + " angelernt";'
+    - script.execute: reset_state
+
+  on_enrollment_failed:
+    - fingerprint_grow.aura_led_control:
+        state: FLASHING
+        speed: 25
+        color: RED
+        count: 4
+    - text_sensor.template.publish:
+        id: fingerprint_state
+        state: !lambda 'return "Anlernen von ID " + std::to_string(finger_id) + " fehlgeschlagen";'
+    - script.execute: reset_state
+
+# ------------------------------------------------------------
+# Event-Entitäten – feuern in HA bei JEDEM Ereignis,
+# auch wenn zweimal hintereinander dasselbe passiert
+# ------------------------------------------------------------
+event:
+  - platform: template
+    id: fingerprint_event
+    name: "Fingerabdruck"
+    icon: mdi:fingerprint
+    event_types:
+      - matched     # erkannt und geöffnet
+      - unmatched   # unbekannter Finger
+      - denied      # erkannt, aber gesperrt/deaktiviert
+      - lockout     # Sperre ausgelöst
+
+  - platform: template
+    id: doorbell_event
+    name: "Klingel"
+    device_class: doorbell
+    event_types:
+      - ring
+
+sensor:
+  - platform: fingerprint_grow
+    fingerprint_count:
+      name: "Door Fingerprint Count"
+      id: fingerprint_count
+    last_finger_id:
+      name: "Door Fingerprint Last Finger ID"
+    last_confidence:
+      name: "Door Fingerprint Last Confidence"
+    status:
+      name: "Door Fingerprint Status"
+      entity_category: diagnostic
+    capacity:
+      name: "Door Fingerprint Capacity"
+      entity_category: diagnostic
+    security_level:
+      name: "Door Fingerprint Security Level"
+      entity_category: diagnostic
+
+  # Diagnose
+  - platform: wifi_signal
+    name: "WLAN Signal"
+    update_interval: 60s
+  - platform: uptime
+    name: "Uptime"
+
+text_sensor:
+  - platform: template
+    id: fingerprint_state
+    name: "Door Fingerprint State"
+
+binary_sensor:
+  # device_class "door" entfernt (HA hielt die Klingel für eine
+  # offene Tür), Entprellung ergänzt, löst das Doorbell-Event aus
+  - platform: gpio
+    pin:
+      number: GPIO14
+      mode: INPUT_PULLUP
+      inverted: true
+    name: "Eingangstüre Klingel"
+    icon: mdi:bell-ring
+    filters:
+      # - delayed_on: 50ms   # nur bei Gleichspannungs-Signal: Störimpulse ignorieren
+      - delayed_off: 200ms   # Prellen / Lücken bei Wechselspannung überbrücken
+    on_press:
+      - event.trigger:
+          id: doorbell_event
+          event_type: ring
+
+
+  - platform: fingerprint_grow
+    name: "Fingerabdruck Anlernmodus"
+  - platform: template
+    name: "Fingerabdruck gesperrt"
+    icon: mdi:lock-alert
+    lambda: 'return id(locked_out);'
+  - platform: status
+    name: "Status"
+
+switch:
+  - platform: gpio
+    pin: GPIO25
+    id: door_opener
+    name: "Eingangstüre Summer"
+    icon: "mdi:door"
+    restore_mode: ALWAYS_OFF   # explizit – nach Reboot nie an
+    on_turn_on:
+      - delay: ${summer_dauer}
+      - switch.turn_off: door_opener
+
+  # Fingerabdruck an/aus (Urlaub, Nacht, ...). Öffnen per HA geht weiter.
+  - platform: template
+    id: fingerprint_enabled
+    name: "Fingerabdruck aktiv"
+    icon: mdi:fingerprint
+    optimistic: true
+    restore_mode: RESTORE_DEFAULT_ON
+
+button:
+  # Sperre manuell aufheben
+  - platform: template
+    name: "Fingerabdruck-Sperre aufheben"
+    icon: mdi:lock-reset
+    on_press:
+      - script.stop: start_lockout
+      - globals.set:
+          id: locked_out
+          value: 'false'
+      - globals.set:
+          id: failed_attempts
+          value: '0'
+      - text_sensor.template.publish:
+          id: fingerprint_state
+          state: "Bereit"
+  - platform: restart
+    name: "Neustart"

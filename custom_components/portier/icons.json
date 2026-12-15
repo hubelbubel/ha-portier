@@ -1,0 +1,12 @@
+{
+  "entity": {
+    "event": {
+      "ereignis": { "default": "mdi:door-closed-lock" }
+    },
+    "sensor": {
+      "zuletzt_von": { "default": "mdi:account-key" },
+      "zuletzt_um": { "default": "mdi:door-open" },
+      "fehlversuche": { "default": "mdi:fingerprint-off" }
+    }
+  }
+}

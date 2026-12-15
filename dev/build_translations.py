@@ -1,0 +1,136 @@
+#!/usr/bin/env python3
+"""Erzeugt strings.json, translations/de.json und translations/en.json aus einer Quelle.
+
+Aufruf (im Hauptordner):  python dev/build_translations.py
+Texte nur hier ändern; die JSON-Dateien sind generiert. Jeder Text ist (deutsch, englisch).
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+DOMAIN = "portier"
+ROOT = Path(__file__).parents[1] / "custom_components" / DOMAIN
+
+T = tuple[str, str]
+
+FELDER: dict[str, dict[str, T]] = {
+    "device_id": {
+        "data": ("Fingerabdruck-ESP", "Fingerprint ESP"),
+        "help": (
+            "Das ESPHome-Gerät mit dem Fingerabdrucksensor. Portier sucht dort die Entitäten „Fingerabdruck“ und „Door Fingerprint Last Finger ID“ sowie die Aktionen zum Anlernen und Löschen.",
+            "The ESPHome device with the fingerprint reader. Portier looks there for the entities “Fingerabdruck” and “Door Fingerprint Last Finger ID” and the enroll and delete actions.",
+        ),
+    },
+    "camera": {
+        "data": ("Kamera an der Haustür", "Front door camera"),
+        "help": (
+            "Optional. Bei Zugängen, unbekannten Fingern und Klingeln speichert Portier ein Foto, nur lokal in Home Assistant.",
+            "Optional. On access, unknown fingers and doorbell rings Portier stores a photo, locally in Home Assistant only.",
+        ),
+    },
+}
+CONFIG: dict[str, Any] = {
+    "step": {
+        "user": {
+            "title": ("Portier einrichten", "Set up Portier"),
+            "description": (
+                "Wähle den ESP mit dem Fingerabdrucksensor und, falls vorhanden, die Kamera an der Tür.",
+                "Choose the ESP with the fingerprint reader and, if available, the door camera.",
+            ),
+        },
+        "reconfigure": {"title": ("Portier ändern", "Change Portier")},
+    },
+    "error": {
+        "keine_entitaeten": (
+            "An diesem Gerät fehlen die Entitäten „Fingerabdruck“ (Event) und „Door Fingerprint Last Finger ID“. Ist die ESPHome-Konfiguration aus der README geflasht?",
+            "This device lacks the entities “Fingerabdruck” (event) and “Door Fingerprint Last Finger ID”. Is the ESPHome configuration from the README flashed?",
+        ),
+        "keine_aktionen": (
+            "Die ESPHome-Aktionen „enroll“ und „delete“ fehlen. Sie müssen in der ESPHome-Konfiguration unter „api: actions:“ stehen.",
+            "The ESPHome actions “enroll” and “delete” are missing. They must be defined in the device configuration.",
+        ),
+        "kamera_fehlt": ("Diese Kamera gibt es nicht.", "This camera does not exist."),
+    },
+    "abort": {
+        "already_configured": ("Portier ist schon eingerichtet.", "Portier is already configured."),
+        "single_instance_allowed": ("Portier ist schon eingerichtet.", "Portier is already configured."),
+        "reconfigure_successful": ("Die Einstellungen wurden geändert.", "The settings were changed."),
+        "unique_id_mismatch": (
+            "Ein anderer ESP lässt sich nur durch Löschen und neu Einrichten wählen.",
+            "A different ESP can only be chosen by removing and adding Portier again.",
+        ),
+    },
+}
+DEVICE: dict[str, T] = {"portier": ("Portier", "Portier")}
+ENTITIES: dict[str, dict[str, T]] = {
+    "event": {"ereignis": ("Ereignis", "Event")},
+    "sensor": {
+        "zuletzt_von": ("Zuletzt geöffnet von", "Last opened by"),
+        "zuletzt_um": ("Zuletzt geöffnet", "Last opened"),
+        "fehlversuche": ("Fehlversuche", "Failed attempts"),
+    },
+}
+EVENT_TYPEN: dict[str, T] = {
+    "zugang": ("Zugang", "Access"),
+    "unbekannt": ("Unbekannter Finger", "Unknown finger"),
+    "abgelehnt": ("Abgelehnt", "Denied"),
+    "sperre": ("Sperre", "Lockout"),
+    "klingel": ("Klingel", "Doorbell"),
+}
+EXCEPTIONS: dict[str, T] = {
+    "esp_fehlt": (
+        "Der Fingerabdruck-ESP oder seine Entitäten sind nicht da.",
+        "The fingerprint ESP or its entities are missing.",
+    ),
+    "esp_aktion_fehlt": (
+        "Die ESPHome-Aktion „{aktion}“ fehlt am Fingerabdruck-ESP.",
+        "The ESPHome action “{aktion}” is missing on the fingerprint ESP.",
+    ),
+    "kein_tueroeffner": (
+        "Am ESP gibt es keinen Schalter „Eingangstüre Summer“.",
+        "The ESP has no switch “Eingangstüre Summer”.",
+    ),
+}
+
+
+def pick(value: Any, lang: int) -> Any:
+    """Wählt aus (deutsch, englisch) rekursiv eine Sprache."""
+    if isinstance(value, tuple):
+        return value[lang]
+    if isinstance(value, dict):
+        return {k: pick(v, lang) for k, v in value.items()}
+    return value
+
+
+def build(lang: int) -> dict[str, Any]:
+    config = pick(CONFIG, lang)
+    for step in config["step"].values():
+        step["data"] = {k: v["data"][lang] for k, v in FELDER.items()}
+        step["data_description"] = {k: v["help"][lang] for k, v in FELDER.items()}
+    entity: dict[str, Any] = {
+        p: {k: {"name": v[lang]} for k, v in e.items()} for p, e in ENTITIES.items()
+    }
+    entity["event"]["ereignis"]["state_attributes"] = {
+        "event_type": {"state": {k: v[lang] for k, v in EVENT_TYPEN.items()}}
+    }
+    return {
+        "config": config,
+        "device": {k: {"name": v[lang]} for k, v in DEVICE.items()},
+        "entity": entity,
+        "exceptions": {k: {"message": v[lang]} for k, v in EXCEPTIONS.items()},
+    }
+
+
+def main() -> None:
+    dump = lambda d: json.dumps(d, ensure_ascii=False, indent=2) + "\n"
+    (ROOT / "translations").mkdir(exist_ok=True)
+    (ROOT / "strings.json").write_text(dump(build(1)))
+    (ROOT / "translations" / "en.json").write_text(dump(build(1)))
+    (ROOT / "translations" / "de.json").write_text(dump(build(0)))
+
+
+if __name__ == "__main__":
+    main()

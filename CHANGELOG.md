@@ -6,4 +6,7 @@
 - Panel „Portier“ mit Protokoll, Fotos, Personen, Anlernen und Sicherheit.
 - Einrichtung: Fingerabdruck-ESP und Kamera wählen, die Entitäten findet Portier selbst.
 - Gäste mit Ablaufdatum: danach löscht Portier ihre Finger aus dem Sensor.
+- Klingel: eigener Verlauf als Fotogalerie, zu jedem Klingeln eine Serie aus drei Fotos.
+- Benachrichtigungen ans Handy mit Foto, beim Klingeln mit Knopf „Tür öffnen“.
+- Öffnen über App, Dashboard oder Benachrichtigung steht mit Namen im Protokoll.
 - ESPHome-Konfiguration für den Nachbau im Ordner `esphome/`.

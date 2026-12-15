@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable
 from dataclasses import asdict, dataclass
+from datetime import datetime, timedelta
 import logging
 from pathlib import Path
 import re
@@ -12,10 +14,21 @@ from typing import Any
 from homeassistant.components.camera import async_get_image
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
-from homeassistant.core import CALLBACK_TYPE, Event, EventStateChangedData, HomeAssistant, callback
+from homeassistant.core import (
+    CALLBACK_TYPE,
+    Context,
+    Event,
+    EventStateChangedData,
+    HomeAssistant,
+    callback,
+)
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_send
-from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
+from homeassistant.helpers.event import (
+    async_call_later,
+    async_track_state_change_event,
+    async_track_time_interval,
+)
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
@@ -40,6 +53,10 @@ SCAN_OK = re.compile(r"Anlernen ID (\d+): Scan (\d+)")
 ANGELERNT = re.compile(r"Finger (\d+) angelernt")
 FEHLGESCHLAGEN = re.compile(r"Anlernen von ID (\d+) fehlgeschlagen")
 ANLERN_ZEITLIMIT = 90  # Sekunden ohne Rückmeldung
+KLINGEL_SERIE = (0, 2, 5)  # Sekunden nach dem Klingeln, zu denen ein Foto entsteht
+SUMMER_PRUEFEN = 3  # Sekunden: so lange auf ein Finger-Ereignis warten, bevor „über HA“ zählt
+AKTION_OEFFNEN = "PORTIER_OEFFNEN_"
+OEFFNEN_GUELTIG = timedelta(minutes=10)  # so lange öffnet der Knopf in der Benachrichtigung
 
 
 @dataclass
@@ -78,6 +95,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         self._abmelden: list[CALLBACK_TYPE] = []
         self._ereignis_hoerer: list[Callable[[g.Ereignis], None]] = []
         self._anlern_frist: CALLBACK_TYPE | None = None
+        self._summer_pruefung: CALLBACK_TYPE | None = None
 
     @property
     def demo(self) -> bool:
@@ -87,8 +105,12 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
     def bildordner(self) -> Path:
         return Path(self.hass.config.path(DOMAIN, self.config_entry.entry_id))
 
-    def bildpfad(self, ereignis_id: str) -> Path:
-        return self.bildordner / f"{ereignis_id}.jpg"
+    def bildpfad(self, ereignis_id: str, nummer: int = 0) -> Path:
+        name = ereignis_id if nummer == 0 else f"{ereignis_id}_{nummer}"
+        return self.bildordner / f"{name}.jpg"
+
+    def bildpfade(self, eintrag: g.Ereignis) -> list[Path]:
+        return [self.bildpfad(eintrag.id, n) for n in range(max(eintrag.bilder, 1))]
 
     # --- Start und Ende -------------------------------------------------------------
 
@@ -121,6 +143,13 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
                 self._abmelden.append(
                     async_track_state_change_event(self.hass, ents["zustand"], self._bei_zustand)
                 )
+            if "tueroeffner" in ents:
+                self._abmelden.append(
+                    async_track_state_change_event(self.hass, ents["tueroeffner"], self._bei_summer)
+                )
+        self._abmelden.append(
+            self.hass.bus.async_listen("mobile_app_notification_action", self._bei_aktion)
+        )
         self._abmelden.append(
             async_track_time_interval(self.hass, self._aufraeumen, AUFRAEUMEN_INTERVALL)
         )
@@ -131,6 +160,8 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         self._abmelden.clear()
         if self._anlern_frist:
             self._anlern_frist()
+        if self._summer_pruefung:
+            self._summer_pruefung()
         await self._store.async_save(self.verzeichnis.als_dict())
 
     # --- Hilfen ---------------------------------------------------------------------
@@ -198,36 +229,160 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
 
     @callback
     def ereignis_eintragen(
-        self, art: str, finger_id: int | None = None, konfidenz: int | None = None
+        self,
+        art: str,
+        finger_id: int | None = None,
+        konfidenz: int | None = None,
+        *,
+        quelle: str | None = None,
+        wer: str | None = None,
     ) -> g.Ereignis:
-        eintrag = self.verzeichnis.ereignis(art, dt_util.now(), finger_id, konfidenz)
+        eintrag = self.verzeichnis.ereignis(
+            art, dt_util.now(), finger_id, konfidenz, quelle=quelle, wer=wer
+        )
         self.letztes = eintrag
-        if self.kamera and art in self.verzeichnis.einstellungen.fotos_bei:
-            self.config_entry.async_create_task(
-                self.hass, self._foto(eintrag), f"{DOMAIN} foto {eintrag.id}"
-            )
+        self.config_entry.async_create_task(
+            self.hass, self._fotos_und_nachricht(eintrag), f"{DOMAIN} {eintrag.id}"
+        )
         for hoerer in list(self._ereignis_hoerer):
             hoerer(eintrag)
         self.geaendert()
         return eintrag
 
-    async def _foto(self, eintrag: g.Ereignis) -> None:
+    async def _fotos_und_nachricht(self, eintrag: g.Ereignis) -> None:
+        """Fotos aufnehmen (beim Klingeln eine Serie), nach dem ersten benachrichtigen."""
+        einst = self.verzeichnis.einstellungen
+        fotografieren = self.kamera and (
+            eintrag.art == g.KLINGEL or (eintrag.art in einst.fotos_bei and eintrag.quelle is None)
+        )
+        if not fotografieren:
+            await self._benachrichtigen(eintrag)
+            return
+        serie = KLINGEL_SERIE if eintrag.art == g.KLINGEL else (0,)
+        vorher = 0
+        for nummer, sekunden in enumerate(serie):
+            await asyncio.sleep(sekunden - vorher)
+            vorher = sekunden
+            ok = await self._foto(eintrag, nummer)
+            if nummer == 0:
+                await self._benachrichtigen(eintrag)
+            if not ok:
+                break
+
+    async def _foto(self, eintrag: g.Ereignis, nummer: int) -> bool:
         assert self.kamera is not None
         try:
             bild = await async_get_image(self.hass, self.kamera, timeout=10)
         except HomeAssistantError as err:
             _LOGGER.warning("Kein Foto von %s: %s", self.kamera, err)
-            return
-        pfad = self.bildpfad(eintrag.id)
+            return False
+        pfad = self.bildpfad(eintrag.id, nummer)
 
         def schreiben() -> None:
             pfad.parent.mkdir(parents=True, exist_ok=True)
             pfad.write_bytes(bild.content)
 
         await self.hass.async_add_executor_job(schreiben)
-        if self.verzeichnis.finde(eintrag.id) is not None:
-            eintrag.bild = True
-            self.geaendert()
+        if self.verzeichnis.finde(eintrag.id) is None:
+            return False
+        eintrag.bild = True
+        eintrag.bilder = max(eintrag.bilder, nummer + 1)
+        self.geaendert()
+        return True
+
+    # --- Benachrichtigungen ---------------------------------------------------------
+
+    def notify_dienste(self) -> list[str]:
+        return sorted(
+            d
+            for d in self.hass.services.async_services_for_domain("notify")
+            if d.startswith("mobile_app_")
+        )
+
+    def _text(self, eintrag: g.Ereignis) -> tuple[str, str]:
+        uhr = datetime.fromisoformat(eintrag.zeit).strftime("%H:%M")
+        person = self.verzeichnis.personen.get(eintrag.person_id or "")
+        name = person.name if person else eintrag.wer or f"Finger {eintrag.finger_id}"
+        return {
+            g.KLINGEL: ("Es klingelt", f"An der Haustür · {uhr}"),
+            g.UNBEKANNT: ("Unbekannter Finger", f"An der Haustür · {uhr}"),
+            g.SPERRE: ("Fingerabdruck gesperrt", "Zu viele Fehlversuche an der Haustür"),
+            g.ABGELEHNT: (f"{name} wurde nicht eingelassen", "Fingerabdruck ist gesperrt oder aus"),
+            g.ZUGANG: (f"{name} ist da", f"Haustür geöffnet · {uhr}"),
+        }[eintrag.art]
+
+    async def _benachrichtigen(self, eintrag: g.Ereignis) -> None:
+        einst = self.verzeichnis.einstellungen
+        if eintrag.art not in einst.benachrichtigen_bei or not einst.benachrichtigen:
+            return
+        titel, text = self._text(eintrag)
+        link = f"/portier?ereignis={eintrag.id}"
+        daten: dict[str, Any] = {
+            "url": link,
+            "clickAction": link,
+            "group": DOMAIN,
+            "tag": f"{DOMAIN}-{eintrag.id}",
+        }
+        if eintrag.bild:
+            daten["image"] = f"/api/{DOMAIN}/bild/{eintrag.id}"
+        if eintrag.art == g.KLINGEL and self.esp and "tueroeffner" in self.esp.entitaeten:
+            daten["actions"] = [
+                {
+                    "action": f"{AKTION_OEFFNEN}{eintrag.id}",
+                    "title": "Tür öffnen",
+                    "authenticationRequired": True,
+                }
+            ]
+        verfuegbar = self.notify_dienste()
+        for dienst in einst.benachrichtigen:
+            if dienst not in verfuegbar:
+                continue
+            try:
+                await self.hass.services.async_call(
+                    "notify",
+                    dienst,
+                    {"title": titel, "message": text, "data": daten},
+                    blocking=True,
+                )
+            except HomeAssistantError as err:
+                _LOGGER.warning("Benachrichtigung über %s fehlgeschlagen: %s", dienst, err)
+
+    async def _bei_aktion(self, event: Event) -> None:
+        """Knopf „Tür öffnen“ in der Benachrichtigung."""
+        aktion = str(event.data.get("action", ""))
+        if not aktion.startswith(AKTION_OEFFNEN):
+            return
+        eintrag = self.verzeichnis.finde(aktion.removeprefix(AKTION_OEFFNEN))
+        alt = eintrag is None or (
+            dt_util.now() - datetime.fromisoformat(eintrag.zeit) > OEFFNEN_GUELTIG
+        )
+        if alt:
+            _LOGGER.info("Öffnen aus alter Benachrichtigung ignoriert")
+            return
+        await self.oeffnen(event.context)
+
+    # --- Öffnen über Home Assistant -------------------------------------------------
+
+    @callback
+    def _bei_summer(self, event: Event[EventStateChangedData]) -> None:
+        """Summer an: kam kein Finger dazu, wurde über HA geöffnet (App, Panel, Dashboard)."""
+        neu, alt = event.data["new_state"], event.data["old_state"]
+        if neu is None or alt is None or neu.state != "on" or alt.state != "off":
+            return
+        seit = dt_util.now() - timedelta(seconds=SUMMER_PRUEFEN + 5)
+        user_id = neu.context.user_id
+
+        async def pruefen(_jetzt: Any) -> None:
+            if self.verzeichnis.zugang_per_finger_seit(seit):
+                return
+            wer = None
+            if user_id and (user := await self.hass.auth.async_get_user(user_id)):
+                wer = user.name
+            self.ereignis_eintragen(g.ZUGANG, quelle="ha", wer=wer)
+
+        if self._summer_pruefung:
+            self._summer_pruefung()
+        self._summer_pruefung = async_call_later(self.hass, SUMMER_PRUEFEN, pruefen)
 
     # --- Anlernen -------------------------------------------------------------------
 
@@ -319,31 +474,38 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
 
     async def ereignis_loeschen(self, ereignis_id: str) -> None:
         eintrag = self.verzeichnis.ereignis_loeschen(ereignis_id)
-        if eintrag.bild:
-            await self.hass.async_add_executor_job(self.bildpfad(eintrag.id).unlink, True)
+        await self._bilder_loeschen([eintrag])
         self.geaendert()
 
-    async def oeffnen(self) -> None:
+    async def _bilder_loeschen(self, eintraege: list[g.Ereignis]) -> None:
+        pfade = [pfad for e in eintraege if e.bild for pfad in self.bildpfade(e)]
+        for e in eintraege:
+            e.bild = False
+            e.bilder = 0
+
+        def loeschen() -> None:
+            for pfad in pfade:
+                pfad.unlink(missing_ok=True)
+
+        if pfade:
+            await self.hass.async_add_executor_job(loeschen)
+
+    async def oeffnen(self, context: Context | None = None) -> None:
         if self.demo:
             return
         assert self.esp is not None
         tuer = self.esp.entitaeten.get("tueroeffner")
         if tuer is None:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="kein_tueroeffner")
-        await self.hass.services.async_call("switch", "turn_on", {"entity_id": tuer}, blocking=True)
+        await self.hass.services.async_call(
+            "switch", "turn_on", {"entity_id": tuer}, blocking=True, context=context
+        )
 
     async def _aufraeumen(self, _jetzt: Any = None) -> None:
         """Alte Fotos löschen und abgelaufene Gäste aus dem Sensor nehmen."""
         jetzt = dt_util.now()
         alt = self.verzeichnis.aufraeumen(jetzt)
-        if alt:
-            pfade = [self.bildpfad(e.id) for e in alt]
-
-            def loeschen() -> None:
-                for pfad in pfade:
-                    pfad.unlink(missing_ok=True)
-
-            await self.hass.async_add_executor_job(loeschen)
+        await self._bilder_loeschen(alt)
         abgelaufen = self.verzeichnis.abgelaufene(jetzt.date())
         for person in abgelaufen:
             for finger_id in sorted(person.finger.values()):
@@ -368,6 +530,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             "geraet": self.esp.name if self.esp else None,
             "entitaeten": self.esp.entitaeten if self.esp else {},
             "kamera": self.kamera,
+            "notify_dienste": self.notify_dienste(),
             "kapazitaet": self.kapazitaet,
             "finger": list(g.FINGER),
             "personen": [

@@ -9,7 +9,7 @@ from homeassistant.components.http import KEY_HASS, HomeAssistantView
 
 from .const import BILD_URL, DOMAIN
 
-ID = re.compile(r"[0-9a-f]{12}")
+ID = re.compile(r"([0-9a-f]{12})(?:_([1-9]))?")
 
 
 class BildView(HomeAssistantView):
@@ -19,12 +19,13 @@ class BildView(HomeAssistantView):
 
     async def get(self, request: web.Request, ereignis_id: str) -> web.StreamResponse:
         hass = request.app[KEY_HASS]
-        if not ID.fullmatch(ereignis_id):
+        treffer = ID.fullmatch(ereignis_id)
+        if treffer is None:
             raise web.HTTPNotFound
         eintraege = hass.config_entries.async_loaded_entries(DOMAIN)
         if not eintraege:
             raise web.HTTPNotFound
-        pfad = eintraege[0].runtime_data.bildpfad(ereignis_id)
+        pfad = eintraege[0].runtime_data.bildpfad(treffer[1], int(treffer[2] or 0))
         if not await hass.async_add_executor_job(pfad.is_file):
             raise web.HTTPNotFound
         return web.FileResponse(pfad, headers={"Cache-Control": "private, max-age=86400"})

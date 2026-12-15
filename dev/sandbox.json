@@ -17,6 +17,15 @@
       "dark": true
     },
     {
+      "name": "panel-handy-klingel",
+      "path": "/portier?ansicht=klingel",
+      "size": [
+        390,
+        844
+      ],
+      "dark": true
+    },
+    {
       "name": "panel-handy-ereignis",
       "path": "/portier?ereignis=unbekannt",
       "size": [

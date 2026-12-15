@@ -8,9 +8,14 @@ from unittest.mock import AsyncMock, patch
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.camera import Image
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.helpers import device_registry as dr
-from pytest_homeassistant_custom_component.common import MockConfigEntry, async_fire_time_changed
+import pytest
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+    async_mock_service,
+)
 from pytest_homeassistant_custom_component.components.diagnostics import (
     get_diagnostics_for_config_entry,
 )
@@ -21,6 +26,13 @@ from custom_components.portier.coordinator import PortierCoordinator
 from .conftest import Esp
 
 BILD = Image("image/jpeg", b"\xff\xd8jpeg")
+
+
+@pytest.fixture(autouse=True)
+def serie_ohne_warten():
+    """Die Fotoserie beim Klingeln ohne echte Wartezeit."""
+    with patch("custom_components.portier.coordinator.KLINGEL_SERIE", (0, 0, 0)):
+        yield
 
 
 def portier(entry: MockConfigEntry) -> PortierCoordinator:
@@ -206,3 +218,73 @@ async def test_diagnose_ohne_namen(hass: HomeAssistant, loaded: MockConfigEntry,
     result = await get_diagnostics_for_config_entry(hass, hass_client, loaded)
     assert "Geheimer Name" not in str(result)
     assert result["aktionen"]["enroll"] == "esp32_eingangstuere_enroll"
+
+
+async def test_klingel_immer_mit_fotoserie_und_nachricht(
+    hass: HomeAssistant, loaded: MockConfigEntry, esp: Esp, hass_client
+) -> None:
+    v = portier(loaded).verzeichnis
+    v.einstellungen.fotos_bei = []
+    v.einstellungen.benachrichtigen = ["mobile_app_handy", "mobile_app_weg"]
+    nachrichten = async_mock_service(hass, "notify", "mobile_app_handy")
+    with patch("custom_components.portier.coordinator.async_get_image", AsyncMock(return_value=BILD)):
+        esp.setzen(hass, "klingel", "2026-12-15T08:01:00+00:00", event_type="ring")
+        await hass.async_block_till_done()
+    e = v.ereignisse[0]
+    assert (e.art, e.bild, e.bilder) == ("klingel", True, 3)
+    assert portier(loaded).bildpfad(e.id, 2).is_file()
+    assert (await (await hass_client()).get(f"/api/portier/bild/{e.id}_2")).status == 200
+    assert len(nachrichten) == 1
+    daten = nachrichten[0].data
+    assert daten["title"] == "Es klingelt"
+    assert daten["data"]["image"] == f"/api/portier/bild/{e.id}"
+    assert daten["data"]["url"] == f"/portier?ereignis={e.id}"
+    aktion = daten["data"]["actions"][0]
+    assert aktion["authenticationRequired"] is True
+
+    # Knopf in der Benachrichtigung öffnet die Tür
+    hass.bus.async_fire("mobile_app_notification_action", {"action": aktion["action"]})
+    await hass.async_block_till_done()
+    assert esp.aufrufe["switch"][0].data["entity_id"] == esp.ids["tueroeffner"]
+    # Unbekannte Aktionen und fremde IDs öffnen nichts
+    hass.bus.async_fire("mobile_app_notification_action", {"action": "PORTIER_OEFFNEN_000000000000"})
+    hass.bus.async_fire("mobile_app_notification_action", {"action": "ANDERES"})
+    await hass.async_block_till_done()
+    assert len(esp.aufrufe["switch"]) == 1
+
+
+async def test_ohne_einstellung_keine_nachricht(hass: HomeAssistant, loaded: MockConfigEntry, esp: Esp) -> None:
+    nachrichten = async_mock_service(hass, "notify", "mobile_app_handy")
+    portier(loaded).verzeichnis.einstellungen.benachrichtigen = ["mobile_app_handy"]
+    portier(loaded).verzeichnis.einstellungen.benachrichtigen_bei = ["klingel"]
+    with patch("custom_components.portier.coordinator.async_get_image", AsyncMock(return_value=BILD)):
+        await scan(hass, esp, "unmatched")
+        await hass.async_block_till_done()
+    assert nachrichten == []
+
+
+async def test_oeffnen_ueber_ha_im_protokoll(
+    hass: HomeAssistant, loaded: MockConfigEntry, esp: Esp, freezer: FrozenDateTimeFactory, hass_admin_user
+) -> None:
+    v = portier(loaded).verzeichnis
+    esp.setzen(hass, "tueroeffner", "on")
+    hass.states.async_set(esp.ids["tueroeffner"], "on", context=Context(user_id=hass_admin_user.id))
+    esp.setzen(hass, "tueroeffner", "off")
+    hass.states.async_set(esp.ids["tueroeffner"], "on", context=Context(user_id=hass_admin_user.id))
+    await hass.async_block_till_done()
+    freezer.tick(timedelta(seconds=4))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    e = v.ereignisse[0]
+    assert (e.art, e.quelle, e.wer) == ("zugang", "ha", hass_admin_user.name)
+    assert v.fehlversuche  # Zugang über HA setzt den Zähler des ESP nicht zurück
+
+    # Öffnet der Finger, zählt das Schalten des Summers nicht noch einmal
+    esp.setzen(hass, "tueroeffner", "off")
+    await scan(hass, esp, "matched", 1, zeit="5")
+    esp.setzen(hass, "tueroeffner", "on")
+    await hass.async_block_till_done()
+    freezer.tick(timedelta(seconds=4))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert [(x.art, x.quelle) for x in v.ereignisse[:2]] == [("zugang", None), ("zugang", "ha")]

@@ -78,14 +78,21 @@ class Ereignis:
     person_id: str | None = None
     finger: str | None = None
     konfidenz: int | None = None
-    bild: bool = False
+    bild: bool = False  # mindestens ein Foto
+    bilder: int = 0  # Anzahl Fotos (Klingeln: kurze Serie)
+    quelle: str | None = None  # „ha“: über Home Assistant geöffnet (App, Panel, Dashboard)
+    wer: str | None = None  # Name des HA-Benutzers bei quelle „ha“
 
 
 @dataclass
 class Einstellungen:
     aufbewahrung_tage: int = 30
-    fotos_bei: list[str] = field(default_factory=lambda: [ZUGANG, UNBEKANNT, KLINGEL])
+    fotos_bei: list[str] = field(default_factory=lambda: [ZUGANG, UNBEKANNT])  # Klingeln immer
     sperre_ab: int = 10
+    benachrichtigen: list[str] = field(
+        default_factory=list
+    )  # notify-Dienste, etwa mobile_app_iphone
+    benachrichtigen_bei: list[str] = field(default_factory=lambda: [KLINGEL, UNBEKANNT, SPERRE])
 
 
 @dataclass
@@ -189,12 +196,20 @@ class Verzeichnis:
         zeit: datetime,
         finger_id: int | None = None,
         konfidenz: int | None = None,
+        *,
+        quelle: str | None = None,
+        wer: str | None = None,
     ) -> Ereignis:
         """Legt ein Ereignis an und ordnet bei erkanntem Finger die Person zu."""
         if art not in ARTEN:
             raise VerzeichnisFehler("art_unbekannt")
         eintrag = Ereignis(
-            id=uuid.uuid4().hex[:12], zeit=zeit.isoformat(), art=art, konfidenz=konfidenz
+            id=uuid.uuid4().hex[:12],
+            zeit=zeit.isoformat(),
+            art=art,
+            konfidenz=konfidenz,
+            quelle=quelle,
+            wer=wer,
         )
         if art in (ZUGANG, ABGELEHNT) and finger_id is not None:
             eintrag.finger_id = finger_id
@@ -220,9 +235,14 @@ class Verzeichnis:
         """Entfernt Fotos, die älter als die Aufbewahrung sind; gibt die Einträge zurück."""
         grenze = jetzt - timedelta(days=self.einstellungen.aufbewahrung_tage)
         alt = [e for e in self.ereignisse if e.bild and datetime.fromisoformat(e.zeit) < grenze]
-        for eintrag in alt:
-            eintrag.bild = False
         return alt
+
+    def zugang_per_finger_seit(self, zeit: datetime) -> bool:
+        """Gab es seit `zeit` einen Zugang per Finger? (Der ESP schaltet den Summer selbst.)"""
+        return any(
+            e.art == ZUGANG and e.quelle is None and datetime.fromisoformat(e.zeit) >= zeit
+            for e in self.ereignisse[:20]
+        )
 
     def fehlversuche(self, jetzt: datetime) -> int:
         """Unbekannte Finger seit dem letzten Zugang oder der letzten Sperre, höchstens
@@ -230,7 +250,8 @@ class Verzeichnis:
         anzahl = 0
         grenze = jetzt - FEHLVERSUCH_FENSTER
         for eintrag in self.ereignisse:
-            if eintrag.art in (ZUGANG, SPERRE) or datetime.fromisoformat(eintrag.zeit) < grenze:
+            per_finger = eintrag.art == ZUGANG and eintrag.quelle is None
+            if per_finger or eintrag.art == SPERRE or datetime.fromisoformat(eintrag.zeit) < grenze:
                 break
             if eintrag.art == UNBEKANNT:
                 anzahl += 1
@@ -278,6 +299,9 @@ def demo(jetzt: datetime) -> Verzeichnis:
         v.finger_zuordnen(nummer, person.id, finger)
     heute = jetzt.replace(second=0, microsecond=0)
     eintraege: tuple[tuple[int, str, str, int | None], ...] = (
+        (2, "10:05", KLINGEL, None),
+        (1, "12:40", KLINGEL, None),
+        (1, "12:41", ZUGANG, -1),  # über Home Assistant geöffnet
         (1, "16:12", ZUGANG, 5),
         (0, "07:31", ZUGANG, 3),
         (0, "07:57", UNBEKANNT, None),
@@ -289,6 +313,10 @@ def demo(jetzt: datetime) -> Verzeichnis:
     for tage, uhr, art, fid in eintraege:
         h, m = (int(x) for x in uhr.split(":"))
         zeit = (heute - timedelta(days=tage)).replace(hour=h, minute=m)
-        if zeit <= jetzt:
+        if zeit > jetzt:
+            continue
+        if fid == -1:
+            v.ereignis(art, zeit, quelle="ha", wer="Sam")
+        else:
             v.ereignis(art, zeit, fid, 180 if fid is not None else None)
     return v

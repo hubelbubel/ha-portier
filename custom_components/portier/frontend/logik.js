@@ -112,6 +112,37 @@ export function bandProzent(iso, von = 6, bis = 22) {
   return Math.max(0, Math.min(100, ((stunden - von) / (bis - von)) * 100));
 }
 
+function oeffnerName(e) {
+  if (e.quelle === "ha") return e.wer || "Home Assistant";
+  return e.person || `Finger ${e.finger_id}`;
+}
+
+// Wurde nach dem Klingeln innerhalb von 5 Minuten geöffnet? Gibt den Zugang zurück.
+export function geoeffnetNach(klingel, ereignisse) {
+  return ereignisse.find(
+    (x) => x.art === "zugang" && new Date(x.zeit) > new Date(klingel.zeit) &&
+      new Date(x.zeit) - new Date(klingel.zeit) < ZUSAMMEN_MS,
+  ) || null;
+}
+
+export function klingelZahlen(ereignisse, jetzt = new Date()) {
+  const klingeln = ereignisse.filter((e) => e.art === "klingel");
+  const woche = new Date(jetzt);
+  woche.setDate(jetzt.getDate() - 6);
+  woche.setHours(0, 0, 0, 0);
+  return {
+    heute: klingeln.filter((e) => tagName(e.zeit, jetzt) === "Heute").length,
+    woche: klingeln.filter((e) => new Date(e.zeit) >= woche).length,
+    verpasst: klingeln.filter((e) => new Date(e.zeit) >= woche && !geoeffnetNach(e, ereignisse)).length,
+  };
+}
+
+// „mobile_app_pixel_7“ -> „Pixel 7“
+export function geraeteName(dienst) {
+  const rest = dienst.replace(/^mobile_app_/, "").replace(/_/g, " ");
+  return rest.charAt(0).toUpperCase() + rest.slice(1);
+}
+
 function fingerText(e) {
   return e.finger ? grossAnfang(FINGER_NAMEN[e.finger] || e.finger) : `Finger ${e.finger_id}`;
 }
@@ -120,6 +151,7 @@ function fingerText(e) {
 export function beschreibung(e, ereignisse = []) {
   switch (e.art) {
     case "zugang":
+      if (e.quelle === "ha") return { titel: e.wer || "Home Assistant", unter: "Über Home Assistant geöffnet", ton: "gut" };
       return { titel: e.person || `Finger ${e.finger_id}`, unter: `${fingerText(e)} · geöffnet`, ton: "gut" };
     case "abgelehnt":
       return { titel: e.person || `Finger ${e.finger_id}`, unter: "Erkannt, aber gesperrt", ton: "warn" };
@@ -134,13 +166,10 @@ export function beschreibung(e, ereignisse = []) {
     case "sperre":
       return { titel: "Sensor gesperrt", unter: "Zu viele Fehlversuche", ton: "warn" };
     case "klingel": {
-      const danach = ereignisse.find(
-        (x) => x.art === "zugang" && new Date(x.zeit) > new Date(e.zeit) &&
-          new Date(x.zeit) - new Date(e.zeit) < ZUSAMMEN_MS,
-      );
+      const danach = geoeffnetNach(e, ereignisse);
       return {
         titel: "Es hat geklingelt",
-        unter: danach ? `Danach geöffnet von ${danach.person || "Finger " + danach.finger_id}` : "Nicht geöffnet",
+        unter: danach ? `Geöffnet von ${oeffnerName(danach)}` : "Nicht geöffnet",
         ton: "neutral",
       };
     }

@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  bandProzent, beschreibung, filtern, gruppieren, tagName, tagesZahlen, tuerZustand, zahlenText, zusammenfassen,
+  bandProzent, beschreibung, filtern, geraeteName, klingelZahlen, gruppieren, tagName, tagesZahlen, tuerZustand, zahlenText, zusammenfassen,
 } from "../custom_components/portier/frontend/logik.js";
 
 const jetzt = new Date(2026, 11, 15, 9, 0);
@@ -46,7 +46,10 @@ test("Beschreibungen", () => {
   assert.equal(beschreibung(z.find((e) => e.id === "s")).titel, "Finger 9");
   assert.equal(beschreibung(ereignisse[1], ereignisse).unter, "Nicht geöffnet");
   const kurzDanach = [{ zeit: um(15, 8, 18), art: "zugang", person: "Alex" }, ereignisse[1]];
-  assert.equal(beschreibung(ereignisse[1], kurzDanach).unter, "Danach geöffnet von Alex");
+  assert.equal(beschreibung(ereignisse[1], kurzDanach).unter, "Geöffnet von Alex");
+  const perApp = { zeit: um(15, 8, 16), art: "zugang", quelle: "ha", wer: "Mama" };
+  assert.deepEqual(beschreibung(perApp), { titel: "Mama", unter: "Über Home Assistant geöffnet", ton: "gut" });
+  assert.equal(beschreibung(ereignisse[1], [perApp, ereignisse[1]]).unter, "Geöffnet von Mama");
 });
 
 test("Filter und Tagesband", () => {
@@ -62,4 +65,15 @@ test("Zustand der Tür", () => {
   assert.equal(tuerZustand({ online: true, aktiv: true, gesperrt: true }).titel, "Gesperrt");
   assert.equal(tuerZustand({ online: true, aktiv: false }).titel, "Finger aus");
   assert.equal(tuerZustand({}).titel, "Bereit");
+});
+
+test("Klingel: Zahlen der Woche und Gerätenamen", () => {
+  const liste = [
+    { zeit: um(15, 8, 18), art: "zugang", person: "Alex" },
+    { zeit: um(15, 8, 15), art: "klingel" },
+    { zeit: um(12, 11, 0), art: "klingel" },
+    { zeit: um(1, 11, 0), art: "klingel" },
+  ];
+  assert.deepEqual(klingelZahlen(liste, jetzt), { heute: 1, woche: 2, verpasst: 1 });
+  assert.equal(geraeteName("mobile_app_pixel_7"), "Pixel 7");
 });

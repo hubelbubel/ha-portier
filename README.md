@@ -12,11 +12,14 @@ Portier arbeitet mit einem selbstgebauten Fingerabdruck-Öffner: ESP32 mit Grow-
 | Bereich | Was du bekommst |
 |---|---|
 | Protokoll | Zeitleiste aller Zugänge, unbekannten Finger, Sperren und Klingeln, mit Foto; unbekannte Versuche kurz hintereinander werden zusammengefasst |
+| Klingel | Eigener Verlauf als Fotogalerie; zu jedem Klingeln eine Serie aus 3 Fotos (sofort, nach 2 s und 5 s) und ob danach geöffnet wurde |
+| Benachrichtigungen | An die Home-Assistant-App, mit Foto; beim Klingeln mit Knopf „Tür öffnen“ (iPhone: nur nach Face ID, 10 Minuten gültig) |
+| Öffnen über HA | Wird die Tür über App, Dashboard, Panel oder Benachrichtigung geöffnet, steht es mit dem Namen des HA-Benutzers im Protokoll |
 | Öffnen | Knopf „Gedrückt halten“ (1,2 s) im Panel, damit nichts versehentlich aufgeht |
 | Personen | Namen zu den Finger-IDs des Sensors, Hand-Diagramm je Person, Gäste mit Ablaufdatum |
 | Anlernen | Finger auf der Hand antippen, auflegen, Fortschritt live im Panel; Portier sucht die freie ID selbst |
 | Sicherheit | Fingerabdruck an/aus, Fehlversuche bis zur Sperre, Sperre aufheben, Zustand des Sensors |
-| Fotos | Bei Zugang, unbekanntem Finger und/oder Klingeln; nur lokal, nach 7–90 Tagen automatisch gelöscht |
+| Fotos | Beim Klingeln immer, bei Zugang und unbekanntem Finger wählbar; nur lokal, nach 7–90 Tagen automatisch gelöscht |
 | Automationen | Event `event.portier_ereignis` mit Person und Finger, Sensoren „Zuletzt geöffnet von“ und „Zuletzt geöffnet“ |
 
 Die Entscheidung, ob die Tür aufgeht, trifft weiterhin der ESP. Fällt Home Assistant aus, öffnet der Finger trotzdem; Portier trägt dann nur nichts ins Protokoll ein.
@@ -73,7 +76,9 @@ Werte der Konfiguration:
 
 ## Datenschutz
 
-Fotos entstehen nur bei einem Ereignis, bleiben in Home Assistant und werden nach der eingestellten Frist gelöscht. Sie landen auch in HA-Backups. Zeigt die Kamera öffentlichen Raum (Gehweg, Straße), gelten die Regeln für Videoüberwachung; im Zweifel Fotos nur bei unbekannten Fingern aufnehmen.
+Fotos entstehen nur bei einem Ereignis (beim Klingeln drei), bleiben in Home Assistant und werden nach der eingestellten Frist gelöscht. Sie landen auch in HA-Backups. Zeigt die Kamera öffentlichen Raum (Gehweg, Straße), gelten die Regeln für Videoüberwachung; im Zweifel Fotos bei Zugängen ausschalten.
+
+Benachrichtigungen enthalten das Foto. Der Knopf „Tür öffnen“ verlangt auf dem iPhone Face ID oder den Code; Android kennt diese Abfrage nicht, dort öffnet der Knopf ohne weitere Bestätigung.
 
 ## Entwicklung
 

@@ -62,7 +62,7 @@ def test_alte_fotos_und_abgelaufene_gaeste() -> None:
     v = g.Verzeichnis()
     e = v.ereignis(g.KLINGEL, JETZT - timedelta(days=40))
     e.bild = True
-    assert v.aufraeumen(JETZT) == [e] and e.bild is False
+    assert v.aufraeumen(JETZT) == [e]
     gast = v.person_speichern("Gast", gueltig_bis="2026-12-14")
     v.finger_zuordnen(3, gast.id, "rechts_zeige")
     assert v.abgelaufene(date(2026, 12, 15)) == [gast]

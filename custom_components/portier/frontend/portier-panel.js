@@ -2,8 +2,9 @@
 // Ohne Build-Schritt: ein Web Component, Daten über die Websocket-Befehle `portier/*`.
 
 import {
-  FINGER_NAMEN, HAND, bandProzent, beschreibung, datumKurz, filtern, grossAnfang, gruppieren,
-  initialen, tagesZahlen, tuerZustand, uhrzeit, zahlenText, zusammenfassen,
+  FINGER_NAMEN, HAND, bandProzent, beschreibung, datumKurz, filtern, geoeffnetNach, geraeteName,
+  grossAnfang, gruppieren, initialen, klingelZahlen, tagesZahlen, tuerZustand, uhrzeit, zahlenText,
+  zusammenfassen,
 } from "./logik.js";
 
 const HALTEN_MS = 1200;
@@ -36,6 +37,7 @@ const ICON = {
   muell: '<path d="M4 7h16M10 7V4.5h4V7M6.5 7l1 13h9l1-13"/>',
   sanduhr: '<path d="M7 3.5h10M7 20.5h10M8 3.5c0 5 8 5 8 8.5s-8 3.5-8 8.5M16 3.5c0 5-8 5-8 8.5"/>',
   haken: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  klingel: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
 };
 const icon = (name, groesse = 22) =>
   `<svg width="${groesse}" height="${groesse}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name]}</svg>`;
@@ -144,7 +146,7 @@ p.unter{margin:6px 4px 0;font-size:13px;color:var(--leise)}
 .eintrag .pfeil{margin-top:14px;color:var(--leise);flex:none}
 .leer{margin:40px 12px;text-align:center;color:var(--leise);font-size:14px;line-height:1.5}
 .leer .serif{display:block;color:var(--text);font-size:22px;margin-bottom:6px}
-.nav{height:74px;flex:none;border-top:1px solid var(--flaeche-2);display:grid;grid-template-columns:repeat(3,minmax(0,1fr));background:var(--grund);padding-bottom:env(safe-area-inset-bottom)}
+.nav{height:74px;flex:none;border-top:1px solid var(--flaeche-2);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--grund);padding-bottom:env(safe-area-inset-bottom)}
 .nav button{border:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--leise);font-size:11px}
 .nav button.an{color:var(--messing)}
 .liste{display:flex;flex-direction:column;gap:10px;margin-top:18px}
@@ -182,7 +184,7 @@ select{height:40px;border-radius:12px;border:1px solid var(--linie);background:v
 .zurueck{height:44px;border:0;background:none;display:flex;align-items:center;gap:2px;padding:0 10px 0 4px;font-size:15px}
 .foto{position:relative;height:300px;border-radius:22px;overflow:hidden;background:var(--flaeche);margin-top:4px;display:flex;align-items:center;justify-content:center;color:var(--leise)}
 .foto img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.foto .marke-o{position:absolute;padding:6px 10px;border-radius:8px;background:rgba(14,15,17,.72);color:#ECE8E1;font-family:"Portier Mono",monospace;font-size:11px}
+.marke-o{position:absolute;padding:6px 10px;border-radius:8px;background:rgba(14,15,17,.72);color:#ECE8E1;font-family:"Portier Mono",monospace;font-size:11px}
 .foto .badge{position:absolute;top:14px;right:14px;padding:6px 10px;border-radius:8px;background:var(--signal);color:var(--auf-signal);font-size:12px;font-weight:600}
 .versuch{height:44px;display:flex;align-items:center;gap:14px;border-bottom:1px solid var(--flaeche-3);font-size:14px}.versuch:last-child{border-bottom:0}
 label.feld{display:block;margin-top:16px;font-size:13px;color:var(--leise)}
@@ -195,6 +197,16 @@ label.feld input{display:block;width:100%;margin-top:6px;height:48px;border-radi
 .puls{animation:puls 1.8s ease-in-out infinite}
 .hinweis{padding:14px 16px;border-radius:16px;background:var(--flaeche);font-size:13px;line-height:1.45;color:var(--leise);margin:0}
 .meldung{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:var(--text);color:var(--grund);padding:12px 18px;border-radius:14px;font-size:14px;z-index:9;max-width:90vw}
+.galerie{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px 10px}
+.besuch{border:0;padding:0;background:none;text-align:left;color:inherit;display:block}
+.besuch-bild{position:relative;display:flex;align-items:center;justify-content:center;aspect-ratio:4/5;border-radius:18px;overflow:hidden;background:radial-gradient(circle at 50% 35%,var(--flaeche-3),var(--flaeche));color:var(--leise)}
+.besuch-bild img,.foto img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.besuch .anzahl{position:absolute;top:10px;right:10px;padding:4px 8px;border-radius:8px;background:rgba(14,15,17,.72);color:#ECE8E1;font-size:11px}
+.besuch-text{display:block;font-size:13px;color:var(--leise);margin:8px 2px 0}.besuch-text.warn{color:var(--signal)}
+.serie{display:flex;gap:8px;margin-top:10px}
+.serie button{width:64px;height:64px;border-radius:12px;overflow:hidden;border:2px solid transparent;padding:0;background:var(--flaeche);position:relative}
+.serie button.an{border-color:var(--messing)}.serie img{width:100%;height:100%;object-fit:cover}
+.detail-oeffnen{display:flex;align-items:center;gap:16px;margin-top:18px;padding:14px 16px}
 @keyframes blink{0%,100%{opacity:1}50%{opacity:.35}}
 @keyframes puls{0%,100%{opacity:.3}50%{opacity:1}}
 @keyframes zeichnen{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
@@ -262,7 +274,7 @@ class PortierPanel extends HTMLElement {
   _direktlink() {
     const q = new URLSearchParams(location.search);
     const ansicht = q.get("ansicht");
-    if (["protokoll", "personen", "sicherheit"].includes(ansicht)) this._ansicht = ansicht;
+    if (["protokoll", "klingel", "personen", "sicherheit"].includes(ansicht)) this._ansicht = ansicht;
     let ereignis = q.get("ereignis");
     if (ereignis === "unbekannt") ereignis = this._stand?.ereignisse.find((e) => e.art === "unbekannt")?.id;
     if (ereignis) this._schicht = { typ: "detail", id: ereignis };
@@ -354,11 +366,12 @@ class PortierPanel extends HTMLElement {
   _zeichnen() {
     if (!this._stand) return;
     this._signatur = this._statusSignatur();
-    const nav = [["protokoll", "liste", "Protokoll"], ["personen", "personen", "Personen"], ["sicherheit", "schild", "Sicherheit"]];
+    const nav = [["protokoll", "liste", "Protokoll"], ["klingel", "klingel", "Klingel"], ["personen", "personen", "Personen"], ["sicherheit", "schild", "Sicherheit"]];
     this.shadowRoot.querySelector(".nav").innerHTML = nav.map(([id, ic, name]) =>
       `<button data-aktion="ansicht" data-wert="${id}" class="${this._ansicht === id ? "an" : ""}"${this._ansicht === id ? ' aria-current="page"' : ""}>${icon(ic)}${name}</button>`).join("");
     const inhalt = this.shadowRoot.querySelector(".inhalt");
-    inhalt.innerHTML = this._ansicht === "personen" ? this._personen() : this._ansicht === "sicherheit" ? this._sicherheit() : this._protokoll();
+    const ansichten = { personen: () => this._personen(), sicherheit: () => this._sicherheit(), klingel: () => this._klingel() };
+    inhalt.innerHTML = (ansichten[this._ansicht] || (() => this._protokoll()))();
     this._schichtZeichnen();
     this._bilderLaden();
   }
@@ -369,11 +382,8 @@ class PortierPanel extends HTMLElement {
     const zustand = tuerZustand(st);
     const letzter = s.ereignisse.find((e) => e.art === "zugang");
     const unter = zustand.unter || (letzter ? `Zuletzt <span class="mono" style="color:var(--text)">${uhrzeit(letzter.zeit)}</span> · ${esc(letzter.person || "Finger " + letzter.finger_id)}` : "Noch kein Zugang");
-    const kannOeffnen = !s.demo && s.entitaeten.tueroeffner && st.online !== false;
     let html = `<section class="karte tuer"><div style="flex:1;min-width:0"><div class="klein">Haustür</div><div class="gross">${zustand.titel}</div><div class="neben">${unter}</div></div>
-      <button class="halten" data-halten ${kannOeffnen || s.demo ? "" : "disabled"} aria-label="Gedrückt halten zum Öffnen">
-        <svg class="ring" width="84" height="84" viewBox="0 0 84 84" fill="none" aria-hidden="true"><circle cx="42" cy="42" r="39" stroke="var(--linie)" stroke-width="3"/><circle class="fort" cx="42" cy="42" r="39" stroke="var(--messing)" stroke-width="3" stroke-linecap="round" transform="rotate(-90 42 42)"/></svg>
-        ${icon("tuer")}<small>Halten</small></button></section>`;
+      ${this._haltenKnopf()}</section>`;
     const zahlen = tagesZahlen(s.ereignisse);
     const heute = s.ereignisse.filter((e) => new Date(e.zeit).toDateString() === new Date().toDateString());
     const farbe = { zugang: "var(--messing)", unbekannt: "var(--signal)", abgelehnt: "var(--signal)", sperre: "var(--signal)" };
@@ -395,6 +405,42 @@ class PortierPanel extends HTMLElement {
     for (const g of gruppieren(liste.slice(0, 120))) {
       html += `<h2 class="gruppe">${g.name}</h2><div>`;
       for (const e of g.eintraege) html += this._eintrag(e);
+      html += "</div>";
+    }
+    return html;
+  }
+
+  _haltenKnopf() {
+    const s = this._stand;
+    const kann = s.demo || (s.entitaeten.tueroeffner && this._status().online !== false);
+    return `<button class="halten" data-halten ${kann ? "" : "disabled"} aria-label="Gedrückt halten zum Öffnen">
+        <svg class="ring" width="84" height="84" viewBox="0 0 84 84" fill="none" aria-hidden="true"><circle cx="42" cy="42" r="39" stroke="var(--linie)" stroke-width="3"/><circle class="fort" cx="42" cy="42" r="39" stroke="var(--messing)" stroke-width="3" stroke-linecap="round" transform="rotate(-90 42 42)"/></svg>
+        ${icon("tuer")}<small>Halten</small></button>`;
+  }
+
+  _klingel() {
+    const s = this._stand;
+    const k = klingelZahlen(s.ereignisse);
+    let html = `<h1 class="titel">Klingel</h1><p class="unter">Heute ${k.heute}× · in 7 Tagen ${k.woche}×${k.verpasst ? ` · ${k.verpasst} nicht geöffnet` : ""}</p>`;
+    if (!s.entitaeten.klingel && !s.demo) {
+      html += '<p class="hinweis" style="margin-top:16px">Am ESP gibt es kein Event „Klingel“. Mit der ESPHome-Konfiguration aus dem Repo landet jedes Klingeln hier.</p>';
+    } else if (!s.kamera) {
+      html += '<p class="hinweis" style="margin-top:16px">Noch keine Kamera gewählt. Unter Einstellungen → Geräte &amp; Dienste → Portier → Neu konfigurieren eine Kamera wählen, dann gibt es zu jedem Klingeln Fotos.</p>';
+    }
+    const liste = s.ereignisse.filter((e) => e.art === "klingel");
+    if (!liste.length) {
+      return html + '<div class="leer"><span class="serif">Noch hat niemand geklingelt</span>Jedes Klingeln landet hier, mit einer kurzen Fotoserie der Türkamera.</div>';
+    }
+    for (const g of gruppieren(liste.slice(0, 120))) {
+      html += `<h2 class="gruppe">${g.name}</h2><div class="galerie">`;
+      for (const e of g.eintraege) {
+        const offen = geoeffnetNach(e, s.ereignisse);
+        const text = offen ? esc(beschreibung(e, s.ereignisse).unter) : "Nicht geöffnet";
+        html += `<button class="besuch" data-aktion="detail" data-wert="${e.id}" aria-label="Klingeln um ${uhrzeit(e.zeit)}, ${text}">
+          <span class="besuch-bild">${e.bild ? `<img data-bild="${e.id}" alt="">` : icon("klingel", 28)}
+          <span class="marke-o" style="left:10px;bottom:10px">${uhrzeit(e.zeit)}</span>${e.bilder > 1 ? `<span class="anzahl">${e.bilder} Fotos</span>` : ""}</span>
+          <span class="besuch-text ${offen ? "" : "warn"}">${text}</span></button>`;
+      }
       html += "</div>";
     }
     return html;
@@ -462,7 +508,7 @@ class PortierPanel extends HTMLElement {
       ${zeile("Erkennungsstufe", st.stufe != null ? `${st.stufe} von 5` : "–")}
       ${zeile("Klingel", s.entitaeten.klingel ? "Verbunden" : "Nicht gefunden")}</section>`;
     const kamera = s.kamera ? this._hass.states[s.kamera] : null;
-    const fotos = [["zugang", "Zugang"], ["unbekannt", "Unbekannt"], ["klingel", "Klingel"]];
+    const fotos = [["zugang", "Zugang"], ["unbekannt", "Unbekannt"]];
     const tage = [7, 14, 30, 90];
     html += `<section class="karte zeilen" style="margin-top:10px" aria-label="Kamera">
       ${zeile("Kamera", s.kamera ? esc(kamera?.attributes?.friendly_name || s.kamera) : "Keine gewählt")}
@@ -470,11 +516,27 @@ class PortierPanel extends HTMLElement {
         <div class="chips" style="margin:8px 0 0;gap:6px">${fotos.map(([id, n]) => {
           const an = s.einstellungen.fotos_bei.includes(id);
           return `<button class="chip wahl ${an ? "an" : ""}" aria-pressed="${an}" data-aktion="foto-bei" data-wert="${id}" ${this._admin ? "" : "disabled"}>${an ? icon("haken", 14) : ""}${n}</button>`;
-        }).join("")}</div></div>
+        }).join("")}</div><p class="leise" style="margin:8px 0 0;font-size:12px">Beim Klingeln immer, als Serie aus drei Fotos.</p></div>
         <div class="zeile" style="min-height:56px"><span><span style="display:block">Fotos aufbewahren</span><span class="leise" style="font-size:12px">Nur lokal in Home Assistant</span></span>
         <select data-aktion="aufbewahrung" aria-label="Aufbewahrung" ${this._admin ? "" : "disabled"}>${tage.map((t) => `<option value="${t}" ${s.einstellungen.aufbewahrung_tage === t ? "selected" : ""}>${t} Tage</option>`).join("")}</select></div>` : ""}
     </section>`;
+    html += this._nachrichten();
     return html;
+  }
+
+  _nachrichten() {
+    const s = this._stand;
+    const e = s.einstellungen;
+    const chip = (aktion, id, name, an) => `<button class="chip wahl ${an ? "an" : ""}" aria-pressed="${an}" data-aktion="${aktion}" data-wert="${id}" ${this._admin ? "" : "disabled"}>${an ? icon("haken", 14) : ""}${esc(name)}</button>`;
+    const bei = [["klingel", "Klingel"], ["unbekannt", "Unbekannter Finger"], ["sperre", "Sperre"], ["abgelehnt", "Abgelehnt"], ["zugang", "Jeder Zugang"]];
+    let html = `<section class="karte abschnitt" aria-label="Benachrichtigungen"><h3>Benachrichtigungen</h3>
+      <p class="leise" style="margin:4px 0 0;font-size:13px;line-height:1.4">Mit Foto. Beim Klingeln mit Knopf „Tür öffnen“ – auf dem iPhone erst nach Face ID, und nur 10 Minuten lang.</p>`;
+    if (!s.notify_dienste.length) {
+      return html + '<p class="leise" style="margin:12px 0 0;font-size:13px">Kein Handy gefunden. Dafür muss die Home-Assistant-App auf dem Handy angemeldet sein.</p></section>';
+    }
+    html += `<div class="leise" style="margin-top:14px;font-size:13px">An</div><div class="chips" style="margin-top:8px;gap:6px">${s.notify_dienste.map((d) => chip("nachricht-an", d, geraeteName(d), e.benachrichtigen.includes(d))).join("")}</div>
+      <div class="leise" style="margin-top:14px;font-size:13px">Bei</div><div class="chips" style="margin-top:8px;gap:6px">${bei.map(([id, n]) => chip("nachricht-bei", id, n, e.benachrichtigen_bei.includes(id))).join("")}</div>`;
+    return html + "</section>";
   }
 
   // --- Schichten (Detail, Person, Anlernen, Zuordnen) -------------------------------
@@ -504,10 +566,17 @@ class PortierPanel extends HTMLElement {
     if (!e) return this._kopfZurueck("Protokoll") + '<div class="leer">Dieser Eintrag ist nicht mehr da.</div>';
     const b = beschreibung(e, this._stand.ereignisse);
     const bildId = e.bild_id || (e.bild ? e.id : null);
-    let html = `<div class="kopf">${this._zurueckKnopf("Protokoll")}<span style="flex:1"></span>${this._admin ? `<button class="ikon" data-aktion="eintrag-loeschen" data-wert="${e.id}" aria-label="Eintrag löschen">${icon("muell", 20)}</button>` : ""}</div>
-      <div class="inhalt"><div class="foto">${bildId ? `<img data-bild="${bildId}" alt="Foto der Kamera">` : `<span>${this._stand.kamera ? "Kein Foto" : "Keine Kamera eingerichtet"}</span>`}
+    const n = Math.min(s.bild || 0, Math.max(0, (e.bilder || 1) - 1));
+    const hauptbild = bildId && n ? `${bildId}_${n}` : bildId;
+    let html = `<div class="kopf">${this._zurueckKnopf(s.zurueckText || "Protokoll")}<span style="flex:1"></span>${this._admin ? `<button class="ikon" data-aktion="eintrag-loeschen" data-wert="${e.id}" aria-label="Eintrag löschen">${icon("muell", 20)}</button>` : ""}</div>
+      <div class="inhalt"><div class="foto">${hauptbild ? `<img data-bild="${hauptbild}" alt="Foto der Kamera">` : `<span>${this._stand.kamera ? "Kein Foto" : "Keine Kamera eingerichtet"}</span>`}
         <span class="marke-o" style="left:14px;bottom:14px">${datumKurz(e.zeit)} · ${uhrzeit(e.zeit)}</span>${b.ton === "warn" ? `<span class="badge">${e.art === "unbekannt" ? "Unbekannt" : "Abgelehnt"}</span>` : ""}</div>
+      ${e.bilder > 1 ? `<div class="serie" role="group" aria-label="Fotoserie">${Array.from({ length: e.bilder }, (_, i) =>
+        `<button class="${i === n ? "an" : ""}" data-aktion="serie" data-wert="${i}" aria-label="Foto ${i + 1}" aria-pressed="${i === n}"><img data-bild="${bildId}${i ? `_${i}` : ""}" alt=""></button>`).join("")}</div>` : ""}
       <h1 class="titel" style="margin-top:20px;font-size:30px${b.ton === "warn" ? ";color:var(--signal)" : ""}">${esc(b.titel)}</h1><p class="unter" style="font-size:14px">${esc(b.unter)}${e.konfidenz ? ` · Übereinstimmung ${e.konfidenz}` : ""}</p>`;
+    if (e.art === "klingel" && !geoeffnetNach(e, this._stand.ereignisse) && Date.now() - new Date(e.zeit) < 10 * 60 * 1000) {
+      html += `<section class="karte detail-oeffnen">${this._haltenKnopf()}<span><span style="display:block;font-size:16px;font-weight:500">Noch jemand da?</span><span class="leise" style="font-size:13px">Gedrückt halten öffnet die Tür.</span></span></section>`;
+    }
     if (e.versuche.length > 1) {
       html += `<section class="karte" style="margin-top:18px;padding:6px 16px" aria-label="Versuche">${[...e.versuche].reverse().map((v) =>
         `<div class="versuch"><span class="mono leise" style="font-size:13px">${uhrzeit(v.zeit)}</span><span style="flex:1">Kein Treffer</span>${v.bild ? `<span class="leise" style="display:flex;gap:6px;font-size:12px">${icon("kamera", 16)}Foto</span>` : ""}</div>`).join("")}</section>`;
@@ -634,7 +703,15 @@ class PortierPanel extends HTMLElement {
     switch (aktion) {
       case "ansicht": this._ansicht = wert; this._zeichnen(); this.shadowRoot.querySelector(".inhalt").scrollTop = 0; break;
       case "filter": this._filter = wert; this._zeichnen(); break;
-      case "detail": this._oeffnen({ typ: "detail", id: wert }); break;
+      case "detail": this._oeffnen({ typ: "detail", id: wert, zurueckText: this._ansicht === "klingel" ? "Klingel" : "Protokoll" }); break;
+      case "serie": this._oeffnen({ ...s, bild: Number(wert) }); break;
+      case "nachricht-an":
+      case "nachricht-bei": {
+        const feld = aktion === "nachricht-an" ? "benachrichtigen" : "benachrichtigen_bei";
+        const alt = this._stand.einstellungen[feld];
+        await this._ws({ type: "portier/einstellungen", [feld]: alt.includes(wert) ? alt.filter((x) => x !== wert) : [...alt, wert] });
+        break;
+      }
       case "person": this._oeffnen({ typ: "person", id: wert }); break;
       case "neue-person": this._oeffnen({ typ: "person-bearbeiten", id: null }); break;
       case "bearbeiten": this._oeffnen({ typ: "person-bearbeiten", id: wert, zurueck: { typ: "person", id: wert } }); break;

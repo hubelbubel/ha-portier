@@ -7,7 +7,7 @@ from functools import wraps
 from typing import Any
 
 from homeassistant.components import websocket_api
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import Context, HomeAssistant, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 import probatio
@@ -84,7 +84,7 @@ async def ws_oeffnen(
     msg: dict[str, Any],
     p: PortierCoordinator,
 ) -> None:
-    await p.oeffnen()
+    await p.oeffnen(Context(user_id=conn.user.id if conn.user else None))
     conn.send_result(msg["id"])
 
 
@@ -205,6 +205,8 @@ async def ws_anlernen_abbrechen(
         probatio.Required("type"): "portier/einstellungen",
         probatio.Optional("aufbewahrung_tage"): probatio.All(int, probatio.Range(min=1, max=365)),
         probatio.Optional("fotos_bei"): [probatio.In(g.ARTEN)],
+        probatio.Optional("benachrichtigen"): [str],
+        probatio.Optional("benachrichtigen_bei"): [probatio.In(g.ARTEN)],
     }
 )
 @websocket_api.require_admin
@@ -221,6 +223,11 @@ async def ws_einstellungen(
         e.aufbewahrung_tage = msg["aufbewahrung_tage"]
     if "fotos_bei" in msg:
         e.fotos_bei = list(dict.fromkeys(msg["fotos_bei"]))
+    if "benachrichtigen" in msg:
+        erlaubt = set(p.notify_dienste())
+        e.benachrichtigen = [d for d in dict.fromkeys(msg["benachrichtigen"]) if d in erlaubt]
+    if "benachrichtigen_bei" in msg:
+        e.benachrichtigen_bei = list(dict.fromkeys(msg["benachrichtigen_bei"]))
     p.geaendert()
     conn.send_result(msg["id"])
 

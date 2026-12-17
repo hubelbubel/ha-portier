@@ -1,6 +1,6 @@
 # Änderungen
 
-## 0.2.0b1 – 17.12.2026
+## 0.2.0 – 17.12.2026
 
 - Neues Aussehen „Anthrazit & Gold“, wie MOVA Cockpit: warmes Anthrazit, Gold nur für Gewähltes und Wichtiges, hell und dunkel nach dem Design von Home Assistant.
 - Kopf im Protokoll mit Bild der Haustür: Der Ring am Fingerabdruck-Leser leuchtet gold, wenn er bereit ist, und rot bei Sperre. Daneben groß die Zugänge von heute und der Tagesverlauf.

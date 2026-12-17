@@ -103,4 +103,4 @@ Das Panel (`custom_components/portier/frontend/`) braucht keinen Build-Schritt. 
 
 ## Stand
 
-Version 0.2.0b1.
+Version 0.2.0.

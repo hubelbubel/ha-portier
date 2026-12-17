@@ -238,7 +238,8 @@ async def test_klingel_immer_mit_fotoserie_und_nachricht(
     daten = nachrichten[0].data
     assert daten["title"] == "Es klingelt"
     assert daten["data"]["image"] == f"/api/portier/bild/{e.id}"
-    assert daten["data"]["url"] == f"/portier?ereignis={e.id}"
+    assert daten["data"]["url"] == f"/portier?ansicht=klingel&ereignis={e.id}"
+    assert daten["data"]["clickAction"] == daten["data"]["url"]
     aktion = daten["data"]["actions"][0]
     assert aktion["authenticationRequired"] is True
 

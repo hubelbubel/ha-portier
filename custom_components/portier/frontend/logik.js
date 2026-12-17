@@ -189,3 +189,18 @@ export function tuerZustand({ online, aktiv, gesperrt }) {
   if (aktiv === false) return { titel: "Finger aus", unter: "Öffnen nur über Home Assistant." };
   return { titel: "Bereit", unter: null };
 }
+
+// Direktlink, etwa aus einer Benachrichtigung: ?ansicht=klingel&ereignis=<id>
+// (ereignis=unbekannt: der neueste unbekannte Finger). Ohne Ansicht öffnet ein
+// Klingel-Ereignis die Klingel-Ansicht, alle anderen das Protokoll.
+export function direktlink(suche, ereignisse = []) {
+  const q = new URLSearchParams(suche);
+  const ansichten = ["protokoll", "klingel", "personen", "sicherheit"];
+  let ansicht = ansichten.includes(q.get("ansicht")) ? q.get("ansicht") : null;
+  let id = q.get("ereignis");
+  if (id === "unbekannt") id = ereignisse.find((e) => e.art === "unbekannt")?.id ?? null;
+  if (!id) return ansicht ? { ansicht, ereignis: null } : null;
+  const art = ereignisse.find((e) => e.id === id)?.art;
+  if (!ansicht) ansicht = art === "klingel" ? "klingel" : "protokoll";
+  return { ansicht, ereignis: id };
+}

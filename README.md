@@ -78,7 +78,7 @@ Werte der Konfiguration:
 
 Fotos entstehen nur bei einem Ereignis (beim Klingeln drei), bleiben in Home Assistant und werden nach der eingestellten Frist gelöscht. Sie landen auch in HA-Backups. Zeigt die Kamera öffentlichen Raum (Gehweg, Straße), gelten die Regeln für Videoüberwachung; im Zweifel Fotos bei Zugängen ausschalten.
 
-Benachrichtigungen enthalten das Foto. Der Knopf „Tür öffnen“ verlangt auf dem iPhone Face ID oder den Code; Android kennt diese Abfrage nicht, dort öffnet der Knopf ohne weitere Bestätigung.
+Benachrichtigungen enthalten das Foto. Der Knopf „Tür öffnen“ verlangt auf dem iPhone Face ID oder den Code; Android kennt diese Abfrage nicht, dort öffnet der Knopf ohne weitere Bestätigung. Ein Tipp auf die Benachrichtigung öffnet Portier beim Klingeln in der Klingel-Ansicht mit diesem Klingeln, sonst den Eintrag im Protokoll.
 
 ## Entwicklung
 
@@ -95,4 +95,4 @@ Das Panel (`custom_components/portier/frontend/`) braucht keinen Build-Schritt. 
 
 ## Stand
 
-Version 0.1.0b3.
+Version 0.1.0.

@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  bandProzent, beschreibung, filtern, geraeteName, klingelZahlen, gruppieren, tagName, tagesZahlen, tuerZustand, zahlenText, zusammenfassen,
+  bandProzent, beschreibung, direktlink, filtern, geraeteName, klingelZahlen, gruppieren, tagName, tagesZahlen, tuerZustand, zahlenText, zusammenfassen,
 } from "../custom_components/portier/frontend/logik.js";
 
 const jetzt = new Date(2026, 11, 15, 9, 0);
@@ -76,4 +76,15 @@ test("Klingel: Zahlen der Woche und Gerätenamen", () => {
   ];
   assert.deepEqual(klingelZahlen(liste, jetzt), { heute: 1, woche: 2, verpasst: 1 });
   assert.equal(geraeteName("mobile_app_pixel_7"), "Pixel 7");
+});
+
+test("Direktlink aus der Klingel-Benachrichtigung öffnet die Klingel mit dem Ereignis", () => {
+  assert.deepEqual(direktlink("?ansicht=klingel&ereignis=k", ereignisse), { ansicht: "klingel", ereignis: "k" });
+  // Ältere Benachrichtigungen ohne Ansicht: Klingeln landet trotzdem in der Klingel
+  assert.deepEqual(direktlink("?ereignis=k", ereignisse), { ansicht: "klingel", ereignis: "k" });
+  assert.deepEqual(direktlink("?ereignis=a", ereignisse), { ansicht: "protokoll", ereignis: "a" });
+  assert.deepEqual(direktlink("?ereignis=unbekannt", ereignisse), { ansicht: "protokoll", ereignis: "u3" });
+  assert.deepEqual(direktlink("?ansicht=personen", ereignisse), { ansicht: "personen", ereignis: null });
+  assert.equal(direktlink("", ereignisse), null);
+  assert.equal(direktlink("?ansicht=kamera", ereignisse), null);
 });

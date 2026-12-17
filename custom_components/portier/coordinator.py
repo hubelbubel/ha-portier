@@ -39,6 +39,7 @@ from .const import (
     AUFRAEUMEN_INTERVALL,
     DOMAIN,
     KAPAZITAET_STANDARD,
+    PANEL_URL,
     SIGNAL_AKTUALISIERT,
     SPEICHERN_VERZOEGERUNG,
     STORE_VERSION,
@@ -316,7 +317,9 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         if eintrag.art not in einst.benachrichtigen_bei or not einst.benachrichtigen:
             return
         titel, text = self._text(eintrag)
-        link = f"/portier?ereignis={eintrag.id}"
+        # Klingeln öffnet die Klingel-Ansicht mit dem Ereignis, alles andere das Protokoll
+        ansicht = "klingel" if eintrag.art == g.KLINGEL else "protokoll"
+        link = f"/{PANEL_URL}?ansicht={ansicht}&ereignis={eintrag.id}"
         daten: dict[str, Any] = {
             "url": link,
             "clickAction": link,

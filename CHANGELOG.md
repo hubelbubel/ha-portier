@@ -1,5 +1,10 @@
 # Änderungen
 
+## 0.1.0 – 17.12.2026
+
+- Ein Tipp auf die Klingel-Benachrichtigung öffnet Portier in der Klingel-Ansicht mit genau diesem Klingeln (Fotoserie, „Tür öffnen“). Das klappt jetzt auch, wenn Portier in der App schon offen ist.
+- Andere Benachrichtigungen (unbekannter Finger, Zugang, Sperre) öffnen den Eintrag im Protokoll.
+
 ## 0.1.0b3 – 15.12.2026
 
 - Neues Icon und Logo im Panel: runder Fingerabdruck, auch klein in der Integrationsübersicht klar zu erkennen.

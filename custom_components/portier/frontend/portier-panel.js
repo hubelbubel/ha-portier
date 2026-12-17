@@ -2,7 +2,7 @@
 // Ohne Build-Schritt: ein Web Component, Daten über die Websocket-Befehle `portier/*`.
 
 import {
-  FINGER_NAMEN, HAND, bandProzent, beschreibung, datumKurz, filtern, geoeffnetNach, geraeteName,
+  FINGER_NAMEN, HAND, bandProzent, beschreibung, datumKurz, direktlink, filtern, geoeffnetNach, geraeteName,
   grossAnfang, gruppieren, initialen, klingelZahlen, tagesZahlen, tuerZustand, uhrzeit, zahlenText,
   zusammenfassen,
 } from "./logik.js";
@@ -270,19 +270,30 @@ class PortierPanel extends HTMLElement {
       this._fehler(err);
     }
     await this._laden();
+    this._adresse = () => {
+      if (location.pathname.startsWith("/portier") && location.search) this._laden().then(() => this._direktlink());
+    };
+    window.addEventListener("location-changed", this._adresse);
+    window.addEventListener("popstate", this._adresse);
     this._direktlink();
   }
 
-  // Direktlinks, etwa aus Benachrichtigungen: ?ansicht=personen, ?ereignis=<id>
-  // (oder ?ereignis=unbekannt für den neuesten unbekannten Finger)
+  // Direktlinks, etwa aus Benachrichtigungen: ?ansicht=klingel&ereignis=<id>.
+  // Auch wenn das Panel schon offen ist: Ein Klick auf die Benachrichtigung ändert dann
+  // nur die Adresse (location-changed), das Panel wird nicht neu aufgebaut.
   _direktlink() {
-    const q = new URLSearchParams(location.search);
-    const ansicht = q.get("ansicht");
-    if (["protokoll", "klingel", "personen", "sicherheit"].includes(ansicht)) this._ansicht = ansicht;
-    let ereignis = q.get("ereignis");
-    if (ereignis === "unbekannt") ereignis = this._stand?.ereignisse.find((e) => e.art === "unbekannt")?.id;
-    if (ereignis) this._schicht = { typ: "detail", id: ereignis };
-    if (ansicht || ereignis) this._zeichnen();
+    // Beim Wechsel von einer anderen Seite meldet sich das alte, gerade abgehängte Panel
+    // noch: Es darf die Adresse nicht anfassen, das neue Panel liest sie selbst.
+    if (!this._stand || !this._hass || !this.isConnected) return;
+    const ziel = direktlink(location.search, this._stand.ereignisse);
+    if (!ziel) return;
+    this._ansicht = ziel.ansicht;
+    if (ziel.ereignis) {
+      this._schicht = { typ: "detail", id: ziel.ereignis, zurueckText: ziel.ansicht === "klingel" ? "Klingel" : "Protokoll" };
+    }
+    // Parameter entfernen, damit Neuladen oder Zurück das Ereignis nicht erneut öffnet
+    history.replaceState(history.state, "", location.pathname);
+    this._zeichnen();
   }
 
   // Sichtbare Höhe ab der Oberkante des Panels. In der iPhone-App beginnt das Panel unter
@@ -298,6 +309,11 @@ class PortierPanel extends HTMLElement {
     if (this._hoehe) {
       window.removeEventListener("resize", this._hoehe);
       window.visualViewport?.removeEventListener("resize", this._hoehe);
+    }
+    if (this._adresse) {
+      window.removeEventListener("location-changed", this._adresse);
+      window.removeEventListener("popstate", this._adresse);
+      this._adresse = null;
     }
     if (this._abo) this._abo();
     this._abo = null;

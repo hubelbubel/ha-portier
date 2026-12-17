@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.2.1 – 17.12.2026
+
+- Die schwebende Navigationsleiste am Handy sitzt tiefer, näher am unteren Rand. Der Abstand zum Rand wurde bisher doppelt gerechnet.
+
 ## 0.2.0 – 17.12.2026
 
 - Neues Aussehen „Anthrazit & Gold“, wie MOVA Cockpit: warmes Anthrazit, Gold nur für Gewähltes und Wichtiges, hell und dunkel nach dem Design von Home Assistant.

@@ -87,7 +87,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{ou
 .kopf{display:flex;align-items:center;gap:6px;padding:8px 10px 4px 8px;min-height:56px}
 .marke{display:flex;align-items:center;gap:10px;flex:1;padding-left:6px}
 .marke span{font-size:20px;font-weight:600;letter-spacing:-.01em}
-.inhalt{flex:1;overflow-y:auto;padding:0 16px calc(104px + env(safe-area-inset-bottom,0px));overscroll-behavior:contain}
+.inhalt{flex:1;overflow-y:auto;padding:0 16px 104px;overscroll-behavior:contain}
 .schicht .inhalt{padding-bottom:32px}
 .stark{font-weight:600}
 .mono{font-variant-numeric:tabular-nums}
@@ -152,7 +152,7 @@ p.unter{margin:6px 4px 0;font-size:13px;color:var(--ds-text-2)}
 .leer{margin:40px 12px;text-align:center;color:var(--ds-text-2);font-size:14px;line-height:1.5}
 .leer .stark{display:block;color:var(--ds-text);font-size:18px;margin-bottom:6px}
 /* Reiterleiste: schwebende Glasleiste, der gewählte Reiter als goldene Pille mit Namen */
-.nav{position:absolute;z-index:3;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));display:flex;gap:4px;padding:6px;border-radius:var(--ds-pill);background:var(--ds-glass);-webkit-backdrop-filter:var(--ds-blur);backdrop-filter:var(--ds-blur);box-shadow:var(--ds-shadow);border:1px solid var(--ds-line)}
+.nav{position:absolute;z-index:3;left:12px;right:12px;bottom:12px;display:flex;gap:4px;padding:6px;border-radius:var(--ds-pill);background:var(--ds-glass);-webkit-backdrop-filter:var(--ds-blur);backdrop-filter:var(--ds-blur);box-shadow:var(--ds-shadow);border:1px solid var(--ds-line)}
 .nav button{flex:1 1 0;min-width:0;min-height:48px;border:0;border-radius:var(--ds-pill);background:none;display:flex;align-items:center;justify-content:center;gap:6px;color:var(--ds-text-2);font-size:14px;font-weight:600;white-space:nowrap;transition:background .25s var(--ds-ease),color .2s,flex-grow .25s var(--ds-ease)}
 .nav button span{overflow:hidden;text-overflow:ellipsis}
 .nav button:not(.an) span{display:none}
@@ -205,7 +205,7 @@ label.feld input{display:block;width:100%;margin-top:6px;height:52px;border-radi
 .rille.naechste{animation:puls 1.8s ease-in-out infinite;stroke:var(--ds-gold)}
 .puls{animation:puls 1.8s ease-in-out infinite}
 .hinweis{padding:14px 16px;border-radius:var(--ds-radius-m);background:var(--ds-surface);font-size:13px;line-height:1.45;color:var(--ds-text-2);margin:0}
-.meldung{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ds-surface-3);color:var(--ds-text);box-shadow:var(--ds-shadow);padding:12px 18px;border-radius:var(--ds-radius-m);font-size:14px;z-index:9;max-width:90vw}
+.meldung{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:var(--ds-surface-3);color:var(--ds-text);box-shadow:var(--ds-shadow);padding:12px 18px;border-radius:var(--ds-radius-m);font-size:14px;z-index:9;max-width:90vw}
 .galerie{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px 10px}
 .besuch{border:0;padding:0;background:none;text-align:left;color:inherit;display:block}
 .besuch-bild{position:relative;display:flex;align-items:center;justify-content:center;aspect-ratio:4/5;border-radius:var(--ds-radius-l);overflow:hidden;background:var(--ds-surface);color:var(--ds-text-3)}

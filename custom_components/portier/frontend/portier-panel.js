@@ -6,21 +6,10 @@ import {
   grossAnfang, gruppieren, initialen, klingelZahlen, tagesZahlen, tuerZustand, uhrzeit, zahlenText,
   zusammenfassen,
 } from "./logik.js";
+import { BRUECKE, TOKENS } from "./design.js";
+import { tuerBild, tuerBildZustand } from "./bilder.js";
 
 const HALTEN_MS = 1200;
-const FONT = new URL("./fonts/", import.meta.url).href;
-
-// Schriften müssen im Dokument stehen; @font-face im Shadow DOM greift nicht.
-if (!document.getElementById("portier-fonts")) {
-  const s = document.createElement("style");
-  s.id = "portier-fonts";
-  s.textContent = [
-    ["Portier Serif", "newsreader-latin-400-normal", 400], ["Portier Serif", "newsreader-latin-500-normal", 500],
-    ["Portier Sans", "geist-sans-latin-400-normal", 400], ["Portier Sans", "geist-sans-latin-500-normal", 500],
-    ["Portier Sans", "geist-sans-latin-600-normal", 600], ["Portier Mono", "geist-mono-latin-400-normal", 400],
-  ].map(([f, d, w]) => `@font-face{font-family:"${f}";src:url("${FONT}${d}.woff2") format("woff2");font-weight:${w};font-display:swap}`).join("");
-  document.head.appendChild(s);
-}
 
 const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 
@@ -42,7 +31,7 @@ const ICON = {
 const icon = (name, groesse = 22) =>
   `<svg width="${groesse}" height="${groesse}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name]}</svg>`;
 
-const LOGO = '<svg width="30" height="30" viewBox="0 0 256 256" fill="none" aria-hidden="true"><g stroke="var(--messing)" stroke-width="15" stroke-linecap="round"><path d="M112.6 152.4A24 24 0 1 1 143.4 152.4"/><path d="M102.8 171.3A45 45 0 0 1 102.8 96.7"/><path d="M114.1 91.2A45 45 0 0 1 153.2 171.3"/><path d="M95.0 191.2A66 66 0 0 1 66.0 111.4"/><path d="M74.6 95.2A66 66 0 0 1 177.0 89.8"/><path d="M187.3 105.1A66 66 0 0 1 161.0 191.2"/><path d="M87.2 210.8A87 87 0 0 1 41.8 146.1"/><path d="M41.8 121.9A87 87 0 0 1 149.0 49.6"/><path d="M171.5 58.7A87 87 0 0 1 214.2 146.1"/><path d="M207.5 169.4A87 87 0 0 1 168.8 210.8"/><path d="M70.8 225.6A108 108 0 0 1 38.5 73.6"/><path d="M58.6 51.3A108 108 0 0 1 185.2 42.4"/><path d="M208.3 61.7A108 108 0 0 1 185.2 225.6"/></g><circle cx="128" cy="128" r="11" fill="var(--messing)"/><path d="M128 134v14" stroke="var(--messing)" stroke-width="10" stroke-linecap="round"/></svg>';
+const LOGO = '<svg width="30" height="30" viewBox="0 0 256 256" fill="none" aria-hidden="true"><g stroke="var(--ds-gold)" stroke-width="15" stroke-linecap="round"><path d="M112.6 152.4A24 24 0 1 1 143.4 152.4"/><path d="M102.8 171.3A45 45 0 0 1 102.8 96.7"/><path d="M114.1 91.2A45 45 0 0 1 153.2 171.3"/><path d="M95.0 191.2A66 66 0 0 1 66.0 111.4"/><path d="M74.6 95.2A66 66 0 0 1 177.0 89.8"/><path d="M187.3 105.1A66 66 0 0 1 161.0 191.2"/><path d="M87.2 210.8A87 87 0 0 1 41.8 146.1"/><path d="M41.8 121.9A87 87 0 0 1 149.0 49.6"/><path d="M171.5 58.7A87 87 0 0 1 214.2 146.1"/><path d="M207.5 169.4A87 87 0 0 1 168.8 210.8"/><path d="M70.8 225.6A108 108 0 0 1 38.5 73.6"/><path d="M58.6 51.3A108 108 0 0 1 185.2 42.4"/><path d="M208.3 61.7A108 108 0 0 1 185.2 225.6"/></g><circle cx="128" cy="128" r="11" fill="var(--ds-gold)"/><path d="M128 134v14" stroke="var(--ds-gold)" stroke-width="10" stroke-linecap="round"/></svg>';
 
 // Linien des großen Fingerabdrucks, innen nach außen
 const RILLEN = [
@@ -63,7 +52,7 @@ function fingerabdruck(anteil, status) {
   const hell = status === "fertig" ? RILLEN.length : Math.round(RILLEN.length * anteil);
   let svg = '<svg class="abdruck" width="220" height="260" viewBox="0 0 220 260" fill="none" stroke-width="2.6" stroke-linecap="round" role="img" aria-label="Fingerabdruck">';
   RILLEN.forEach((teile, i) => {
-    const farbe = status === "fehler" ? "var(--signal)" : i < hell ? "var(--messing)" : "var(--linie)";
+    const farbe = status === "fehler" ? "var(--ds-error)" : i < hell ? "var(--ds-gold)" : "var(--ds-surface-3)";
     const klasse = i < hell ? "rille an" : i === hell && status === "laeuft" ? "rille naechste" : "rille";
     for (const d of teile) svg += `<path class="${klasse}" pathLength="1" style="--v:${i * 0.07}s" stroke="${farbe}" d="${d}"/>`;
   });
@@ -75,8 +64,8 @@ function hand(finger, { auswahl = null, waehlbar = false, belegt = {} } = {}) {
     const an = name in finger;
     const gewaehlt = name === auswahl;
     const fremd = !an && name in belegt;
-    const fill = an ? "var(--messing)" : gewaehlt ? "var(--messing-dunkel)" : "var(--flaeche-3)";
-    const rahmen = gewaehlt ? ' stroke="var(--text)" stroke-width="2"' : "";
+    const fill = an ? "var(--ds-gold)" : gewaehlt ? "var(--ds-gold-soft)" : "var(--ds-surface-3)";
+    const rahmen = gewaehlt ? ' stroke="var(--ds-text)" stroke-width="2"' : "";
     const rect = `<rect x="${x}" y="${32 - h}" width="18" height="${h}" rx="6" fill="${fill}"${rahmen}${gewaehlt && !an ? ' class="puls"' : ""}/>`;
     if (!waehlbar) return rect;
     return `<g class="finger-wahl${fremd ? " fremd" : ""}" data-aktion="finger-waehlen" data-finger="${name}" role="button" tabindex="0" aria-label="${esc(grossAnfang(FINGER_NAMEN[name]))}${an ? ", angelernt" : ""}"><rect x="${x - 5}" y="0" width="28" height="40" fill="transparent"/>${rect}</g>`;
@@ -85,127 +74,147 @@ function hand(finger, { auswahl = null, waehlbar = false, belegt = {} } = {}) {
   return `<svg class="hand" viewBox="0 0 320 ${waehlbar ? 40 : 32}" role="img" aria-label="Angelernt: ${esc(label)}">${teile}</svg>`;
 }
 
-const STIL = `
-:host{--grund:#0E0F11;--flaeche:#16181B;--flaeche-2:#1E2125;--flaeche-3:#23262B;--linie:#2A2E33;--text:#ECE8E1;--leise:#9C9A93;--messing:#D6B370;--messing-dunkel:#5C4E33;--auf-messing:#17130B;--signal:#F07A4A;--auf-signal:#1A0F0A;
-  display:block;height:100%;background:var(--grund);color:var(--text);font-family:"Portier Sans",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
-:host(.hell){--grund:#F4F1EA;--flaeche:#FFFFFF;--flaeche-2:#ECE8DF;--flaeche-3:#E4DFD4;--linie:#D6D0C4;--text:#1B1A17;--leise:#67645C;--messing:#94702F;--messing-dunkel:#D9C9A6;--auf-messing:#FFFFFF;--signal:#BF4A1E;--auf-signal:#FFFFFF}
+// Stile im Design „Anthrazit & Gold“ (Tokens aus design.js). Schrift von Home Assistant, keine
+// eigene Webschrift. Karten flach ohne Rand und Schatten; Schatten und Glas nur für Schwebendes
+// (Reiterleiste, Meldung). Gold nur für Gewähltes, Aktives und die eine große Zahl.
+const STIL = `${TOKENS}${BRUECKE}
+:host{display:block;height:100%;background:var(--ds-bg);font-family:var(--ha-font-family-body,var(--paper-font-body1_-_font-family,Roboto,system-ui,sans-serif));font-size:16px}
 *{box-sizing:border-box}
 button,input,select{font:inherit;color:inherit}
-button{cursor:pointer}
-.app{display:flex;flex-direction:column;height:var(--hoehe,100dvh);max-width:640px;margin:0 auto}
-.kopf{display:flex;align-items:center;gap:6px;padding:10px 10px 4px 8px;min-height:56px}
-.marke{display:flex;align-items:center;gap:10px;flex:1;padding-left:8px}
-.marke span{font-family:"Portier Serif",Georgia,serif;font-size:25px;letter-spacing:-.01em}
-.inhalt{flex:1;overflow-y:auto;padding:0 16px 24px;overscroll-behavior:contain}
-.serif{font-family:"Portier Serif",Georgia,serif;font-weight:500}
-.mono{font-family:"Portier Mono",ui-monospace,monospace}
-.leise{color:var(--leise)}
-h1.titel{margin:12px 4px 0;font-family:"Portier Serif",Georgia,serif;font-size:32px;font-weight:500;line-height:1.1}
-p.unter{margin:6px 4px 0;font-size:13px;color:var(--leise)}
-.karte{background:var(--flaeche);border-radius:20px}
-.tuer{margin-top:6px;padding:18px 16px 18px 20px;display:flex;align-items:center;gap:12px}
-.tuer .klein{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--leise)}
-.tuer .gross{font-family:"Portier Serif",Georgia,serif;font-size:32px;line-height:1.1;margin-top:6px}
-.tuer .neben{font-size:13px;color:var(--leise);margin-top:6px}
-.halten{width:84px;height:84px;flex:none;border:0;border-radius:42px;background:var(--flaeche-2);position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;touch-action:none;user-select:none;-webkit-user-select:none}
-.halten svg.ring{position:absolute;inset:0}
+button{cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--ds-gold);outline-offset:2px}
+.app{position:relative;display:flex;flex-direction:column;height:var(--hoehe,100dvh);max-width:640px;margin:0 auto}
+.kopf{display:flex;align-items:center;gap:6px;padding:8px 10px 4px 8px;min-height:56px}
+.marke{display:flex;align-items:center;gap:10px;flex:1;padding-left:6px}
+.marke span{font-size:20px;font-weight:600;letter-spacing:-.01em}
+.inhalt{flex:1;overflow-y:auto;padding:0 16px calc(104px + env(safe-area-inset-bottom,0px));overscroll-behavior:contain}
+.schicht .inhalt{padding-bottom:32px}
+.stark{font-weight:600}
+.mono{font-variant-numeric:tabular-nums}
+.leise{color:var(--ds-text-2)}
+h1.titel{margin:12px 4px 0;font-size:26px;font-weight:600;line-height:1.15;letter-spacing:-.01em}
+p.unter{margin:6px 4px 0;font-size:13px;color:var(--ds-text-2)}
+.karte{background:var(--ds-surface);border-radius:var(--ds-radius-l)}
+/* Gerätekopf: Name, Zustand mit Punkt, eine große Zahl, rechts das Bild der Tür */
+.geraet{margin-top:4px;padding:20px 16px 16px 20px;display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px}
+.geraet .name{font-size:22px;font-weight:600;line-height:1.2}
+.zustand{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:15px;font-weight:600}
+.zustand .punkt-z{width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
+.zustand.ok{color:var(--ds-ok)}.zustand.warn{color:var(--ds-warn)}.zustand.fehler{color:var(--ds-error)}
+.kennzahl{margin-top:16px;font-size:48px;font-weight:600;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+.kennzahl-text{margin-top:6px;font-size:13px;color:var(--ds-text-2)}
+.geraet-bild{grid-row:1/3;grid-column:2;width:124px;align-self:center}
+.tuerbild{display:block;width:100%;height:auto}
+.geraet .band{grid-column:1/-1}
+.geraet .stunden{grid-column:1/-1}
+.geraet-unten{grid-column:1/-1;display:flex;align-items:center;gap:12px;margin-top:14px;padding-top:14px;border-top:1px solid var(--ds-line)}
+.geraet-unten .neben{flex:1;min-width:0;font-size:13px;color:var(--ds-text-2);line-height:1.4}
+.geraet-unten .neben b{color:var(--ds-text);font-weight:600;font-variant-numeric:tabular-nums}
+.halten{width:76px;height:76px;flex:none;border:0;border-radius:50%;background:var(--ds-surface-2);position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;touch-action:none;user-select:none;-webkit-user-select:none;transition:background .2s var(--ds-ease),color .2s}
+.halten svg.ring{position:absolute;inset:0;width:100%;height:100%}
 .halten .fort{stroke-dasharray:245;stroke-dashoffset:245;transition:stroke-dashoffset .25s ease}
 .halten.drueckt .fort{stroke-dashoffset:0;transition:stroke-dashoffset ${HALTEN_MS}ms linear}
-.halten.offen{background:var(--messing);color:var(--auf-messing)}
-.halten small{font-size:11px;color:var(--leise)}.halten.offen small{color:var(--auf-messing)}
+.halten.offen{background:var(--ds-gold);color:var(--ds-on-gold)}
+.halten small{font-size:11px;font-weight:600;color:var(--ds-text-2)}.halten.offen small{color:var(--ds-on-gold)}
 .halten:disabled{opacity:.45;cursor:default}
-.tag{display:flex;justify-content:space-between;align-items:baseline;margin:22px 4px 0;gap:12px}
-.tag h2{margin:0;font-family:"Portier Serif",Georgia,serif;font-size:21px;font-weight:500}
-.tag span{font-size:13px;color:var(--leise);text-align:right}
-.band{position:relative;height:30px;margin:12px 4px 0}
-.band .basis{position:absolute;left:0;right:0;top:14px;height:2px;border-radius:1px;background:var(--flaeche-3)}
-.band .vorbei{position:absolute;left:0;top:14px;height:2px;border-radius:1px;background:var(--messing-dunkel)}
-.band .strich{position:absolute;top:6px;width:4px;height:18px;border-radius:2px;margin-left:-2px}
-.band .jetzt{position:absolute;top:0;width:1px;height:30px;background:var(--text);animation:blink 2.4s ease-in-out infinite}
-.stunden{display:flex;justify-content:space-between;margin:4px 4px 0;font-family:"Portier Mono",monospace;font-size:10px;color:var(--leise)}
+.band{position:relative;height:30px;margin:18px 0 0}
+.band .basis{position:absolute;left:0;right:0;top:13px;height:4px;border-radius:2px;background:var(--ds-surface-3)}
+.band .vorbei{position:absolute;left:0;top:13px;height:4px;border-radius:2px;background:var(--ds-gold)}
+.band .strich{position:absolute;top:6px;width:4px;height:18px;border-radius:2px;margin-left:-2px;box-shadow:0 0 0 2px var(--ds-surface)}
+.band .jetzt{position:absolute;top:2px;width:2px;height:26px;margin-left:-1px;border-radius:1px;background:var(--ds-text);animation:blink 2.4s ease-in-out infinite}
+.stunden{display:flex;justify-content:space-between;margin:4px 0 0;font-size:11px;color:var(--ds-text-2);font-variant-numeric:tabular-nums}
 .chips{display:flex;gap:8px;margin:18px 0 4px;flex-wrap:wrap}
-.chip{height:44px;padding:0 14px;border-radius:22px;border:1px solid var(--linie);background:transparent;font-size:13px;display:flex;align-items:center;gap:6px}
-.chip.an{background:var(--text);color:var(--grund);border-color:var(--text);font-weight:500}
-.chip.wahl.an{background:var(--flaeche-2);color:var(--text);border-color:var(--messing)}
-.chip.wahl.an svg{color:var(--messing)}
-.gruppe{margin:16px 4px 8px;font-family:"Portier Serif",Georgia,serif;font-size:21px;font-weight:500}
-.eintrag{display:flex;gap:10px;min-height:64px;width:100%;text-align:left;background:none;border:0;padding:0 4px;color:inherit}
-.eintrag .zeit{width:40px;flex:none;padding-top:4px;font-family:"Portier Mono",monospace;font-size:12px;color:var(--leise)}
+.chip{min-height:40px;padding:0 16px;border-radius:var(--ds-pill);border:1px solid var(--ds-line);background:var(--ds-surface);font-size:15px;font-weight:600;display:flex;align-items:center;gap:6px;color:var(--ds-text-2);transition:background .2s var(--ds-ease),color .2s}
+.chip.an{background:var(--ds-gold);color:var(--ds-on-gold);border-color:var(--ds-gold)}
+/* Mehrfachauswahl (Benachrichtigungen, Fotos): gewählt leiser, damit nicht alles gold ist */
+.chip.wahl.an{background:var(--ds-gold-soft);color:var(--ds-gold-text);border-color:transparent}
+.chips.filter{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;margin-left:-16px;margin-right:-16px;padding:0 16px}
+.chips.filter::-webkit-scrollbar{display:none}
+.chip{flex:none}
+.chip:disabled{opacity:.6;cursor:default}
+.gruppe{margin:20px 4px 8px;font-size:18px;font-weight:600}
+.liste-karte{padding:6px 12px 6px 8px}
+.eintrag{display:flex;gap:10px;min-height:68px;width:100%;text-align:left;background:none;border:0;padding:0 4px;color:inherit}
+.eintrag .zeit{width:42px;flex:none;padding-top:6px;font-size:13px;color:var(--ds-text-2);font-variant-numeric:tabular-nums}
 .eintrag .schiene{width:10px;flex:none;position:relative}
-.eintrag .schiene i{position:absolute;left:4px;top:18px;bottom:0;width:1px;background:var(--flaeche-3)}
+.eintrag .schiene i{position:absolute;left:4px;top:20px;bottom:0;width:1px;background:var(--ds-surface-3)}
 .eintrag:last-child .schiene i{display:none}
-.punkt{position:absolute;left:0;top:6px;width:9px;height:9px;border-radius:5px}
-.punkt.gut{background:var(--messing)}.punkt.warn{background:var(--signal)}.punkt.neutral{border:1.5px solid var(--text)}
-.bildchen{width:48px;height:48px;flex:none;border-radius:12px;overflow:hidden;background:radial-gradient(circle at 50% 35%,var(--flaeche-3),var(--flaeche));display:flex;align-items:center;justify-content:center;color:var(--leise)}
-.bildchen.warn{outline:1.5px solid var(--signal);outline-offset:-1.5px}
+.punkt{position:absolute;left:0;top:8px;width:9px;height:9px;border-radius:5px}
+.punkt.gut{background:var(--ds-ok)}.punkt.warn{background:var(--ds-error)}.punkt.neutral{border:1.5px solid var(--ds-text-2)}
+.bildchen{width:48px;height:48px;flex:none;margin-top:2px;border-radius:var(--ds-radius-s);overflow:hidden;background:var(--ds-surface-2);display:flex;align-items:center;justify-content:center;color:var(--ds-text-2)}
+.bildchen.warn{outline:1.5px solid var(--ds-error);outline-offset:-1.5px}
 .bildchen img{width:100%;height:100%;object-fit:cover}
-.eintrag .text{flex:1;min-width:0;padding-top:2px}
-.eintrag .text b{display:block;font-family:"Portier Serif",Georgia,serif;font-weight:400;font-size:19px;line-height:1.2;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.eintrag .text b.warn{color:var(--signal)}
-.eintrag .text span{display:block;font-size:13px;color:var(--leise);margin-top:3px}
-.eintrag .pfeil{margin-top:14px;color:var(--leise);flex:none}
-.leer{margin:40px 12px;text-align:center;color:var(--leise);font-size:14px;line-height:1.5}
-.leer .serif{display:block;color:var(--text);font-size:22px;margin-bottom:6px}
-.nav{height:74px;flex:none;border-top:1px solid var(--flaeche-2);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--grund);padding-bottom:env(safe-area-inset-bottom)}
-.nav button{border:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--leise);font-size:11px}
-.nav button.an{color:var(--messing)}
+.eintrag .text{flex:1;min-width:0;padding-top:4px}
+.eintrag .text b{display:block;font-weight:600;font-size:16px;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.eintrag .text b.warn{color:var(--ds-error)}
+.eintrag .text span{display:block;font-size:13px;color:var(--ds-text-2);margin-top:3px}
+.eintrag .pfeil{margin-top:14px;color:var(--ds-text-3);flex:none}
+.leer{margin:40px 12px;text-align:center;color:var(--ds-text-2);font-size:14px;line-height:1.5}
+.leer .stark{display:block;color:var(--ds-text);font-size:18px;margin-bottom:6px}
+/* Reiterleiste: schwebende Glasleiste, der gewählte Reiter als goldene Pille mit Namen */
+.nav{position:absolute;z-index:3;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));display:flex;gap:4px;padding:6px;border-radius:var(--ds-pill);background:var(--ds-glass);-webkit-backdrop-filter:var(--ds-blur);backdrop-filter:var(--ds-blur);box-shadow:var(--ds-shadow);border:1px solid var(--ds-line)}
+.nav button{flex:1 1 0;min-width:0;min-height:48px;border:0;border-radius:var(--ds-pill);background:none;display:flex;align-items:center;justify-content:center;gap:6px;color:var(--ds-text-2);font-size:14px;font-weight:600;white-space:nowrap;transition:background .25s var(--ds-ease),color .2s,flex-grow .25s var(--ds-ease)}
+.nav button span{overflow:hidden;text-overflow:ellipsis}
+.nav button:not(.an) span{display:none}
+.nav button.an{flex-grow:2.2;background:var(--ds-gold);color:var(--ds-on-gold)}
 .liste{display:flex;flex-direction:column;gap:10px;margin-top:18px}
-.person{display:block;width:100%;text-align:left;border:0;padding:16px 18px;background:var(--flaeche);border-radius:20px;color:inherit}
+.person{display:block;width:100%;text-align:left;border:0;padding:16px 18px;background:var(--ds-surface);border-radius:var(--ds-radius-l);color:inherit}
 .person .oben{display:flex;align-items:center;gap:12px}
-.avatar{width:44px;height:44px;flex:none;border-radius:22px;background:var(--flaeche-3);display:flex;align-items:center;justify-content:center;font-family:"Portier Serif",Georgia,serif;font-size:19px}
-.avatar.gast{background:none;border:1.5px dashed var(--leise)}
-.person .name{display:block;font-family:"Portier Serif",Georgia,serif;font-size:21px;line-height:1.15}
-.person .meta{display:flex;align-items:center;gap:5px;font-size:13px;color:var(--leise);margin-top:2px}
+.avatar{width:44px;height:44px;flex:none;border-radius:50%;background:var(--ds-surface-2);display:flex;align-items:center;justify-content:center;font-size:17px;font-weight:600}
+.avatar.gast{background:none;border:1.5px dashed var(--ds-text-3)}
+.person .name{display:block;font-size:18px;font-weight:600;line-height:1.2}
+.person .meta{display:flex;align-items:center;gap:5px;font-size:13px;color:var(--ds-text-2);margin-top:2px}
 .hand{display:block;width:100%;max-width:320px;margin-top:14px}
-.hand-legende{display:flex;justify-content:space-between;max-width:320px;margin:8px 0 0;font-size:11px;color:var(--leise)}
-.finger-wahl{cursor:pointer;outline:none}.finger-wahl:focus-visible rect:last-child{stroke:var(--text);stroke-width:2}
+.hand-legende{display:flex;justify-content:space-between;max-width:320px;margin:8px 0 0;font-size:12px;color:var(--ds-text-2)}
+.finger-wahl{cursor:pointer;outline:none}.finger-wahl:focus-visible rect:last-child{stroke:var(--ds-text);stroke-width:2}
 .finger-wahl.fremd rect:last-child{opacity:.35}
-.knopf{height:52px;border-radius:16px;border:1px solid var(--linie);background:transparent;display:flex;align-items:center;justify-content:center;gap:8px;font-size:15px;width:100%}
-.knopf.haupt{background:var(--messing);border-color:var(--messing);color:var(--auf-messing);font-weight:600}
-.knopf.gefahr{border-color:var(--signal);color:var(--signal);font-weight:500}
+.knopf{min-height:52px;border-radius:var(--ds-radius-m);border:1px solid var(--ds-line);background:var(--ds-surface-2);display:flex;align-items:center;justify-content:center;gap:8px;font-size:15px;font-weight:600;width:100%}
+.knopf.haupt{background:var(--ds-gold);border-color:var(--ds-gold);color:var(--ds-on-gold)}
+.knopf.gefahr{background:transparent;border-color:var(--ds-error);color:var(--ds-error)}
 .knopf:disabled{opacity:.5;cursor:default}
-.reihe{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 .zeilen{padding:4px 18px}
-.zeile{min-height:48px;display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--flaeche-3);font-size:15px}
+.zeile{min-height:52px;display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--ds-line);font-size:15px}
 .zeile:last-child{border-bottom:0}
-.zeile .wert{font-size:14px;color:var(--leise);display:flex;align-items:center;gap:8px;text-align:right}
-.lampe{width:7px;height:7px;border-radius:4px;background:var(--messing)}.lampe.aus{background:var(--signal)}
-.schalter{appearance:none;-webkit-appearance:none;width:52px;height:32px;border-radius:16px;background:var(--linie);position:relative;margin:0;cursor:pointer;flex:none;transition:background .2s}
-.schalter::after{content:"";position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:13px;background:var(--text);transition:transform .2s}
-.schalter:checked{background:var(--messing)}.schalter:checked::after{transform:translateX(20px);background:var(--auf-messing)}
+.zeile .wert{font-size:14px;color:var(--ds-text-2);display:flex;align-items:center;gap:8px;text-align:right}
+.lampe{width:8px;height:8px;border-radius:50%;background:var(--ds-ok)}.lampe.aus{background:var(--ds-error)}
+.schalter{appearance:none;-webkit-appearance:none;width:52px;height:32px;border-radius:16px;background:var(--ds-surface-3);position:relative;margin:0;cursor:pointer;flex:none;transition:background .2s var(--ds-ease)}
+.schalter::after{content:"";position:absolute;top:3px;left:3px;width:26px;height:26px;border-radius:13px;background:var(--ds-text);transition:transform .2s var(--ds-ease)}
+.schalter:checked{background:var(--ds-gold)}.schalter:checked::after{transform:translateX(20px);background:var(--ds-on-gold)}
+.schalter:disabled{opacity:.5;cursor:default}
 .segmente{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px;margin-top:12px}
-.segmente span{height:6px;border-radius:3px;background:var(--linie)}.segmente span.an{background:var(--signal)}
-.abschnitt{margin-top:10px;padding:16px 18px}
-.abschnitt h3{margin:0;font-size:16px;font-weight:500}
-select{height:40px;border-radius:12px;border:1px solid var(--linie);background:var(--flaeche-2);padding:0 10px}
-.schicht{position:fixed;left:0;right:0;bottom:0;top:var(--oben,0px);z-index:5;background:var(--grund);display:flex;flex-direction:column;animation:rein .22s cubic-bezier(.2,.7,.2,1)}
+.segmente span{height:6px;border-radius:3px;background:var(--ds-surface-3)}.segmente span.an{background:var(--ds-error)}
+.abschnitt{margin-top:10px;padding:18px 18px}
+.abschnitt h3{margin:0;font-size:18px;font-weight:600}
+select{min-height:40px;border-radius:var(--ds-radius-s);border:1px solid var(--ds-line);background:var(--ds-surface-2);padding:0 10px}
+.schicht{position:fixed;left:0;right:0;bottom:0;top:var(--oben,0px);z-index:5;background:var(--ds-bg);display:flex;flex-direction:column;animation:rein .22s var(--ds-ease)}
 .schicht .app{width:100%;height:100%}
-.ikon{width:44px;height:44px;border:0;border-radius:22px;background:transparent;display:flex;align-items:center;justify-content:center;flex:none}
-.zurueck{height:44px;border:0;background:none;display:flex;align-items:center;gap:2px;padding:0 10px 0 4px;font-size:15px}
-.foto{position:relative;height:300px;border-radius:22px;overflow:hidden;background:var(--flaeche);margin-top:4px;display:flex;align-items:center;justify-content:center;color:var(--leise)}
+.ikon{width:44px;height:44px;border:0;border-radius:50%;background:var(--ds-surface);display:flex;align-items:center;justify-content:center;flex:none}
+.zurueck{min-height:44px;border:0;border-radius:var(--ds-pill);background:var(--ds-surface);display:flex;align-items:center;gap:2px;padding:0 16px 0 8px;font-size:15px;font-weight:600}
+.foto{position:relative;height:300px;border-radius:var(--ds-radius-l);overflow:hidden;background:var(--ds-surface);margin-top:4px;display:flex;align-items:center;justify-content:center;color:var(--ds-text-2)}
 .foto img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.marke-o{position:absolute;padding:6px 10px;border-radius:8px;background:rgba(14,15,17,.72);color:#ECE8E1;font-family:"Portier Mono",monospace;font-size:11px}
-.foto .badge{position:absolute;top:14px;right:14px;padding:6px 10px;border-radius:8px;background:var(--signal);color:var(--auf-signal);font-size:12px;font-weight:600}
-.versuch{height:44px;display:flex;align-items:center;gap:14px;border-bottom:1px solid var(--flaeche-3);font-size:14px}.versuch:last-child{border-bottom:0}
-label.feld{display:block;margin-top:16px;font-size:13px;color:var(--leise)}
-label.feld input{display:block;width:100%;margin-top:6px;height:48px;border-radius:14px;border:1px solid var(--linie);background:var(--flaeche);padding:0 14px;font-size:16px}
+.marke-o{position:absolute;padding:5px 10px;border-radius:var(--ds-pill);background:rgba(21,20,18,.72);color:#f5f2eb;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
+.foto .badge{position:absolute;top:14px;right:14px;padding:6px 12px;border-radius:var(--ds-pill);background:var(--ds-error);color:var(--ds-on-gold);font-size:12px;font-weight:600}
+:host([hell]) .foto .badge{color:#fff}
+.versuch{min-height:44px;display:flex;align-items:center;gap:14px;border-bottom:1px solid var(--ds-line);font-size:14px}.versuch:last-child{border-bottom:0}
+label.feld{display:block;margin-top:16px;font-size:13px;color:var(--ds-text-2)}
+label.feld input{display:block;width:100%;margin-top:6px;height:52px;border-radius:var(--ds-radius-m);border:1px solid var(--ds-line);background:var(--ds-surface);padding:0 14px;font-size:16px;color:var(--ds-text)}
 .mitte{text-align:center}
 .abdruck{display:block;margin:28px auto 0;max-width:60vw;height:auto}
 .rille{stroke-dasharray:1;stroke-dashoffset:0}
-.rille.an{animation:zeichnen .9s cubic-bezier(.3,.6,.2,1) both;animation-delay:var(--v)}
-.rille.naechste{animation:puls 1.8s ease-in-out infinite;stroke:var(--messing)}
+.rille.an{animation:zeichnen .9s var(--ds-ease) both;animation-delay:var(--v)}
+.rille.naechste{animation:puls 1.8s ease-in-out infinite;stroke:var(--ds-gold)}
 .puls{animation:puls 1.8s ease-in-out infinite}
-.hinweis{padding:14px 16px;border-radius:16px;background:var(--flaeche);font-size:13px;line-height:1.45;color:var(--leise);margin:0}
-.meldung{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:var(--text);color:var(--grund);padding:12px 18px;border-radius:14px;font-size:14px;z-index:9;max-width:90vw}
-.galerie{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px 10px}
+.hinweis{padding:14px 16px;border-radius:var(--ds-radius-m);background:var(--ds-surface);font-size:13px;line-height:1.45;color:var(--ds-text-2);margin:0}
+.meldung{position:fixed;left:50%;bottom:calc(92px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ds-surface-3);color:var(--ds-text);box-shadow:var(--ds-shadow);padding:12px 18px;border-radius:var(--ds-radius-m);font-size:14px;z-index:9;max-width:90vw}
+.galerie{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px 10px}
 .besuch{border:0;padding:0;background:none;text-align:left;color:inherit;display:block}
-.besuch-bild{position:relative;display:flex;align-items:center;justify-content:center;aspect-ratio:4/5;border-radius:18px;overflow:hidden;background:radial-gradient(circle at 50% 35%,var(--flaeche-3),var(--flaeche));color:var(--leise)}
-.besuch-bild img,.foto img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.besuch .anzahl{position:absolute;top:10px;right:10px;padding:4px 8px;border-radius:8px;background:rgba(14,15,17,.72);color:#ECE8E1;font-size:11px}
-.besuch-text{display:block;font-size:13px;color:var(--leise);margin:8px 2px 0}.besuch-text.warn{color:var(--signal)}
+.besuch-bild{position:relative;display:flex;align-items:center;justify-content:center;aspect-ratio:4/5;border-radius:var(--ds-radius-l);overflow:hidden;background:var(--ds-surface);color:var(--ds-text-3)}
+.besuch-bild img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.besuch .anzahl{position:absolute;top:10px;right:10px;padding:4px 9px;border-radius:var(--ds-pill);background:rgba(21,20,18,.72);color:#f5f2eb;font-size:11px;font-weight:600}
+.besuch-text{display:block;font-size:13px;color:var(--ds-text-2);margin:8px 4px 0}.besuch-text.warn{color:var(--ds-error);font-weight:600}
 .serie{display:flex;gap:8px;margin-top:10px}
-.serie button{width:64px;height:64px;border-radius:12px;overflow:hidden;border:2px solid transparent;padding:0;background:var(--flaeche);position:relative}
-.serie button.an{border-color:var(--messing)}.serie img{width:100%;height:100%;object-fit:cover}
+.serie button{width:64px;height:64px;border-radius:var(--ds-radius-s);overflow:hidden;border:2px solid transparent;padding:0;background:var(--ds-surface);position:relative}
+.serie button.an{border-color:var(--ds-gold)}.serie img{width:100%;height:100%;object-fit:cover}
 .detail-oeffnen{display:flex;align-items:center;gap:16px;margin-top:18px;padding:14px 16px}
 @keyframes blink{0%,100%{opacity:1}50%{opacity:.35}}
 @keyframes puls{0%,100%{opacity:.3}50%{opacity:1}}
@@ -229,7 +238,7 @@ class PortierPanel extends HTMLElement {
   set hass(hass) {
     const erstes = !this._hass;
     this._hass = hass;
-    this.classList.toggle("hell", !hass.themes?.darkMode);
+    this.toggleAttribute("hell", hass.themes?.darkMode === false);
     if (erstes) this._starten();
     else if (this._stand && this._statusSignatur() !== this._signatur) this._zeichnen();
     if (this._menue) this._menue.hass = hass;
@@ -402,7 +411,7 @@ class PortierPanel extends HTMLElement {
     this._signatur = this._statusSignatur();
     const nav = [["protokoll", "liste", "Protokoll"], ["klingel", "klingel", "Klingel"], ["personen", "personen", "Personen"], ["sicherheit", "schild", "Sicherheit"]];
     this.shadowRoot.querySelector(".nav").innerHTML = nav.map(([id, ic, name]) =>
-      `<button data-aktion="ansicht" data-wert="${id}" class="${this._ansicht === id ? "an" : ""}"${this._ansicht === id ? ' aria-current="page"' : ""}>${icon(ic)}${name}</button>`).join("");
+      `<button data-aktion="ansicht" data-wert="${id}" class="${this._ansicht === id ? "an" : ""}" aria-label="${name}"${this._ansicht === id ? ' aria-current="page"' : ""}>${icon(ic)}<span>${name}</span></button>`).join("");
     const inhalt = this.shadowRoot.querySelector(".inhalt");
     const ansichten = { personen: () => this._personen(), sicherheit: () => this._sicherheit(), klingel: () => this._klingel() };
     inhalt.innerHTML = (ansichten[this._ansicht] || (() => this._protokoll()))();
@@ -414,30 +423,35 @@ class PortierPanel extends HTMLElement {
     const s = this._stand;
     const st = this._status();
     const zustand = tuerZustand(st);
+    const bildZustand = tuerBildZustand(st);
+    const ton = { bereit: "ok", aus: "warn", gesperrt: "fehler", offline: "fehler" }[bildZustand];
     const letzter = s.ereignisse.find((e) => e.art === "zugang");
-    const unter = zustand.unter || (letzter ? `Zuletzt <span class="mono" style="color:var(--text)">${uhrzeit(letzter.zeit)}</span> · ${esc(letzter.person || "Finger " + letzter.finger_id)}` : "Noch kein Zugang");
-    let html = `<section class="karte tuer"><div style="flex:1;min-width:0"><div class="klein">Haustür</div><div class="gross">${zustand.titel}</div><div class="neben">${unter}</div></div>
-      ${this._haltenKnopf()}</section>`;
+    const unter = zustand.unter || (letzter ? `Zuletzt <b>${uhrzeit(letzter.zeit)}</b> · ${esc(letzter.person || "Finger " + letzter.finger_id)}` : "Noch kein Zugang");
     const zahlen = tagesZahlen(s.ereignisse);
     const heute = s.ereignisse.filter((e) => new Date(e.zeit).toDateString() === new Date().toDateString());
-    const farbe = { zugang: "var(--messing)", unbekannt: "var(--signal)", abgelehnt: "var(--signal)", sperre: "var(--signal)" };
-    html += `<div class="tag"><h2>Heute</h2><span>${zahlenText(zahlen)}</span></div>
-      <div class="band" role="img" aria-label="Tagesverlauf 6 bis 22 Uhr"><div class="basis"></div><div class="vorbei" style="width:${bandProzent(new Date().toISOString())}%"></div>
+    const farbe = { zugang: "var(--ds-ok)", unbekannt: "var(--ds-error)", abgelehnt: "var(--ds-error)", sperre: "var(--ds-error)" };
+    const jetzt = bandProzent(new Date().toISOString());
+    let html = `<section class="karte geraet" aria-label="Haustür">
+      <div><div class="name">Haustür</div><div class="zustand ${ton}"><span class="punkt-z"></span>${zustand.titel}</div>
+        <div class="kennzahl">${zahlen.zugaenge}</div><div class="kennzahl-text">${zahlen.zugaenge === 1 ? "Zugang" : "Zugänge"} heute${zahlen.unbekannt ? ` · ${zahlen.unbekannt} unbekannt` : ""}${zahlen.klingeln ? ` · ${zahlen.klingeln}× geklingelt` : ""}</div></div>
+      <div class="geraet-bild">${tuerBild(bildZustand)}</div>
+      <div class="band" role="img" aria-label="Tagesverlauf 6 bis 22 Uhr: ${zahlenText(zahlen)}"><div class="basis"></div><div class="vorbei" style="width:${jetzt}%"></div>
       ${heute.map((e) => e.art === "klingel"
-        ? `<div class="strich" style="left:${bandProzent(e.zeit)}%;top:9px;height:12px;border:1.5px solid var(--text)"></div>`
+        ? `<div class="strich" style="left:${bandProzent(e.zeit)}%;top:9px;height:12px;background:var(--ds-surface);border:1.5px solid var(--ds-text)"></div>`
         : `<div class="strich" style="left:${bandProzent(e.zeit)}%;background:${farbe[e.art]}"></div>`).join("")}
-      <div class="jetzt" style="left:${bandProzent(new Date().toISOString())}%"></div></div>
-      <div class="stunden"><span>06</span><span>10</span><span>14</span><span>18</span><span>22</span></div>`;
+      <div class="jetzt" style="left:${jetzt}%"></div></div>
+      <div class="stunden"><span>06</span><span>10</span><span>14</span><span>18</span><span>22</span></div>
+      <div class="geraet-unten"><div class="neben">${unter}</div>${this._haltenKnopf()}</div></section>`;
     const filter = [["alle", "Alle"], ["zugang", "Zugänge"], ["unbekannt", "Unbekannt"], ["klingel", "Klingel"]];
-    html += `<div class="chips" role="group" aria-label="Filter">${filter.map(([id, n]) =>
+    html += `<div class="chips filter" role="group" aria-label="Filter">${filter.map(([id, n]) =>
       `<button class="chip ${this._filter === id ? "an" : ""}" aria-pressed="${this._filter === id}" data-aktion="filter" data-wert="${id}">${n}</button>`).join("")}</div>`;
     const liste = zusammenfassen(filtern(s.ereignisse, this._filter));
     if (!liste.length) {
-      html += `<div class="leer"><span class="serif">Noch ruhig hier</span>Sobald jemand einen Finger auflegt oder klingelt, steht es in diesem Protokoll.</div>`;
+      html += `<div class="leer"><span class="stark">Noch ruhig hier</span>Sobald jemand einen Finger auflegt oder klingelt, steht es in diesem Protokoll.</div>`;
       return html;
     }
     for (const g of gruppieren(liste.slice(0, 120))) {
-      html += `<h2 class="gruppe">${g.name}</h2><div>`;
+      html += `<h2 class="gruppe">${g.name}</h2><div class="karte liste-karte">`;
       for (const e of g.eintraege) html += this._eintrag(e);
       html += "</div>";
     }
@@ -448,7 +462,7 @@ class PortierPanel extends HTMLElement {
     const s = this._stand;
     const kann = s.demo || (s.entitaeten.tueroeffner && this._status().online !== false);
     return `<button class="halten" data-halten ${kann ? "" : "disabled"} aria-label="Gedrückt halten zum Öffnen">
-        <svg class="ring" width="84" height="84" viewBox="0 0 84 84" fill="none" aria-hidden="true"><circle cx="42" cy="42" r="39" stroke="var(--linie)" stroke-width="3"/><circle class="fort" cx="42" cy="42" r="39" stroke="var(--messing)" stroke-width="3" stroke-linecap="round" transform="rotate(-90 42 42)"/></svg>
+        <svg class="ring" viewBox="0 0 84 84" fill="none" aria-hidden="true"><circle cx="42" cy="42" r="39" stroke="var(--ds-surface-3)" stroke-width="3"/><circle class="fort" cx="42" cy="42" r="39" stroke="var(--ds-gold)" stroke-width="3" stroke-linecap="round" transform="rotate(-90 42 42)"/></svg>
         ${icon("tuer")}<small>Halten</small></button>`;
   }
 
@@ -463,7 +477,7 @@ class PortierPanel extends HTMLElement {
     }
     const liste = s.ereignisse.filter((e) => e.art === "klingel");
     if (!liste.length) {
-      return html + '<div class="leer"><span class="serif">Noch hat niemand geklingelt</span>Jedes Klingeln landet hier, mit einer kurzen Fotoserie der Türkamera.</div>';
+      return html + '<div class="leer"><span class="stark">Noch hat niemand geklingelt</span>Jedes Klingeln landet hier, mit einer kurzen Fotoserie der Türkamera.</div>';
     }
     for (const g of gruppieren(liste.slice(0, 120))) {
       html += `<h2 class="gruppe">${g.name}</h2><div class="galerie">`;
@@ -485,7 +499,7 @@ class PortierPanel extends HTMLElement {
     const bildId = e.bild_id || (e.bild ? e.id : null);
     const bild = bildId
       ? `<img data-bild="${bildId}" alt="">`
-      : `<svg width="48" height="48" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="19" r="7.5" fill="var(--linie)"/><path d="M8 48c1.5-11 8-16 16-16s14.5 5 16 16z" fill="var(--linie)"/></svg>`;
+      : `<svg width="48" height="48" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="19" r="7.5" fill="var(--ds-surface-3)"/><path d="M8 48c1.5-11 8-16 16-16s14.5 5 16 16z" fill="var(--ds-surface-3)"/></svg>`;
     return `<button class="eintrag" data-aktion="detail" data-wert="${e.id}">
       <span class="zeit">${uhrzeit(e.zeit)}</span><span class="schiene"><i></i><span class="punkt ${b.ton}"></span></span>
       <span class="bildchen ${b.ton === "warn" ? "warn" : ""}">${bild}</span>
@@ -513,7 +527,7 @@ class PortierPanel extends HTMLElement {
     }
     html += "</div>";
     if (!s.personen.length && !s.ohne_namen.length) {
-      html += `<div class="leer"><span class="serif">Wer gehört dazu?</span>Lege Personen an und lerne ihre Finger direkt hier an. Schon vorhandene Finger tauchen auf, sobald sie einmal erkannt wurden.</div>`;
+      html += `<div class="leer"><span class="stark">Wer gehört dazu?</span>Lege Personen an und lerne ihre Finger direkt hier an. Schon vorhandene Finger tauchen auf, sobald sie einmal erkannt wurden.</div>`;
     } else if (s.personen.length) {
       html += `<div class="hand-legende"><span>linke Hand</span><span>rechte Hand</span></div>`;
     }
@@ -546,7 +560,7 @@ class PortierPanel extends HTMLElement {
     const tage = [7, 14, 30, 90];
     html += `<section class="karte zeilen" style="margin-top:10px" aria-label="Kamera">
       ${zeile("Kamera", s.kamera ? esc(kamera?.attributes?.friendly_name || s.kamera) : "Keine gewählt")}
-      ${s.kamera ? `<div style="padding:12px 0;border-bottom:1px solid var(--flaeche-3)"><div class="leise" style="font-size:13px">Foto aufnehmen bei</div>
+      ${s.kamera ? `<div style="padding:12px 0;border-bottom:1px solid var(--ds-surface-3)"><div class="leise" style="font-size:13px">Foto aufnehmen bei</div>
         <div class="chips" style="margin:8px 0 0;gap:6px">${fotos.map(([id, n]) => {
           const an = s.einstellungen.fotos_bei.includes(id);
           return `<button class="chip wahl ${an ? "an" : ""}" aria-pressed="${an}" data-aktion="foto-bei" data-wert="${id}" ${this._admin ? "" : "disabled"}>${an ? icon("haken", 14) : ""}${n}</button>`;
@@ -607,7 +621,7 @@ class PortierPanel extends HTMLElement {
         <span class="marke-o" style="left:14px;bottom:14px">${datumKurz(e.zeit)} · ${uhrzeit(e.zeit)}</span>${b.ton === "warn" ? `<span class="badge">${e.art === "unbekannt" ? "Unbekannt" : "Abgelehnt"}</span>` : ""}</div>
       ${e.bilder > 1 ? `<div class="serie" role="group" aria-label="Fotoserie">${Array.from({ length: e.bilder }, (_, i) =>
         `<button class="${i === n ? "an" : ""}" data-aktion="serie" data-wert="${i}" aria-label="Foto ${i + 1}" aria-pressed="${i === n}"><img data-bild="${bildId}${i ? `_${i}` : ""}" alt=""></button>`).join("")}</div>` : ""}
-      <h1 class="titel" style="margin-top:20px;font-size:30px${b.ton === "warn" ? ";color:var(--signal)" : ""}">${esc(b.titel)}</h1><p class="unter" style="font-size:14px">${esc(b.unter)}${e.konfidenz ? ` · Übereinstimmung ${e.konfidenz}` : ""}</p>`;
+      <h1 class="titel" style="margin-top:20px;font-size:24px${b.ton === "warn" ? ";color:var(--ds-error)" : ""}">${esc(b.titel)}</h1><p class="unter" style="font-size:14px">${esc(b.unter)}${e.konfidenz ? ` · Übereinstimmung ${e.konfidenz}` : ""}</p>`;
     if (e.art === "klingel" && !geoeffnetNach(e, this._stand.ereignisse) && Date.now() - new Date(e.zeit) < 10 * 60 * 1000) {
       html += `<section class="karte detail-oeffnen">${this._haltenKnopf()}<span><span style="display:block;font-size:16px;font-weight:500">Noch jemand da?</span><span class="leise" style="font-size:13px">Gedrückt halten öffnet die Tür.</span></span></section>`;
     }
@@ -663,11 +677,11 @@ class PortierPanel extends HTMLElement {
       fehler: ["Hat nicht geklappt", "Nochmal versuchen, Finger ruhig und flach auflegen."],
     }[status];
     return `<div class="kopf"><button class="ikon" data-aktion="anlernen-abbrechen" aria-label="Abbrechen">${icon("zu")}</button><span style="flex:1;text-align:right;padding-right:12px;font-size:13px" class="leise">Finger anlernen</span></div>
-      <div class="inhalt"><h1 class="titel" style="font-size:28px">${esc(p?.name || "")} · ${esc(grossAnfang(FINGER_NAMEN[s.finger] || ""))}</h1>
+      <div class="inhalt"><h1 class="titel" style="font-size:22px">${esc(p?.name || "")} · ${esc(grossAnfang(FINGER_NAMEN[s.finger] || ""))}</h1>
       <p class="unter mono" style="font-size:12px">${lauf ? `Platz im Sensor: ID ${lauf.finger_id}` : ""}</p>
       ${fingerabdruck(anteil, status)}
-      <div class="mitte" style="margin-top:26px"><h2 class="serif" style="margin:0;font-size:30px${status === "fehler" ? ";color:var(--signal)" : ""}">${texte[0]}</h2><p class="leise" style="margin:6px 0 0;font-size:15px">${texte[1]}</p>
-      ${lauf ? `<div class="segmente" style="width:${44 * lauf.gesamt}px;margin:18px auto 0">${Array.from({ length: lauf.gesamt }, (_, i) => `<span style="${i < lauf.scans ? "background:var(--messing)" : ""}"></span>`).join("")}</div>` : ""}</div>
+      <div class="mitte" style="margin-top:26px"><h2 class="stark" style="margin:0;font-size:26px;font-weight:600${status === "fehler" ? ";color:var(--ds-error)" : ""}">${texte[0]}</h2><p class="leise" style="margin:6px 0 0;font-size:15px">${texte[1]}</p>
+      ${lauf ? `<div class="segmente" style="width:${44 * lauf.gesamt}px;margin:18px auto 0">${Array.from({ length: lauf.gesamt }, (_, i) => `<span style="${i < lauf.scans ? "background:var(--ds-gold)" : ""}"></span>`).join("")}</div>` : ""}</div>
       <div style="margin-top:28px;display:flex;flex-direction:column;gap:12px">
       ${status === "laeuft" ? '<p class="hinweis">Jedes Mal etwas anders auflegen – mal mehr die Spitze, mal mehr die Mitte. Das macht das Erkennen später zuverlässiger.</p>' : ""}
       ${status === "fertig" ? '<button class="knopf haupt" data-aktion="anlernen-fertig">Fertig</button>' : ""}

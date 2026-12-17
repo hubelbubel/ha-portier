@@ -91,8 +91,16 @@ python dev/brand.py
 python dev/ha_sandbox.py /tmp/ha-shots
 ```
 
-Das Panel (`custom_components/portier/frontend/`) braucht keinen Build-Schritt. Schriften: Newsreader und Geist (SIL Open Font License, Lizenzen liegen bei den Schriften).
+Das Panel (`custom_components/portier/frontend/`) braucht keinen Build-Schritt. Es folgt dem gemeinsamen Design „Anthrazit & Gold“ der Integrationen von hubelbubel (Quelle: MOVA Cockpit, `frontend/src/design.ts`); die Werte stehen als CSS-Variablen `--ds-…` in `frontend/design.js`, das Bild der Haustür in `frontend/bilder.js`.
+
+| Regel | Umsetzung in Portier |
+|---|---|
+| Dunkel zuerst, hell gleichwertig | Steht Home Assistant auf hell, wechseln alle Farben mit (Attribut `hell`) |
+| Gold nur als Signal | Gewählter Reiter, Filter, Hauptknopf, Tagesbalken, Leser „bereit“ |
+| Eine große Zahl im Kopf | Zugänge heute (48 px), darunter der Tagesverlauf 6–22 Uhr |
+| Zustände gedämpft | Zugang grün, unbekannt/abgelehnt/Sperre rot, „Finger aus“ bernstein |
+| Schrift | Die von Home Assistant, keine eigene Webschrift |
 
 ## Stand
 
-Version 0.1.0.
+Version 0.2.0b1.

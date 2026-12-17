@@ -1,5 +1,12 @@
 # Änderungen
 
+## 0.2.0b1 – 17.12.2026
+
+- Neues Aussehen „Anthrazit & Gold“, wie MOVA Cockpit: warmes Anthrazit, Gold nur für Gewähltes und Wichtiges, hell und dunkel nach dem Design von Home Assistant.
+- Kopf im Protokoll mit Bild der Haustür: Der Ring am Fingerabdruck-Leser leuchtet gold, wenn er bereit ist, und rot bei Sperre. Daneben groß die Zugänge von heute und der Tagesverlauf.
+- Die Navigation schwebt unten als Leiste; der gewählte Bereich zeigt seinen Namen.
+- Das Panel nutzt die Schrift von Home Assistant und lädt keine eigenen Schriften mehr.
+
 ## 0.1.0 – 17.12.2026
 
 - Ein Tipp auf die Klingel-Benachrichtigung öffnet Portier in der Klingel-Ansicht mit genau diesem Klingeln (Fotoserie, „Tür öffnen“). Das klappt jetzt auch, wenn Portier in der App schon offen ist.

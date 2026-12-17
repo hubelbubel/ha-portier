@@ -88,3 +88,24 @@ test("Direktlink aus der Klingel-Benachrichtigung öffnet die Klingel mit dem Er
   assert.equal(direktlink("", ereignisse), null);
   assert.equal(direktlink("?ansicht=kamera", ereignisse), null);
 });
+
+test("Bild der Haustür folgt dem Zustand des Lesers", async () => {
+  const { tuerBild, tuerBildZustand } = await import("../custom_components/portier/frontend/bilder.js");
+  assert.equal(tuerBildZustand({ online: true, aktiv: true, gesperrt: false }), "bereit");
+  assert.equal(tuerBildZustand({ online: false, aktiv: true, gesperrt: true }), "offline");
+  assert.equal(tuerBildZustand({ online: true, aktiv: true, gesperrt: true }), "gesperrt");
+  assert.equal(tuerBildZustand({ online: true, aktiv: false, gesperrt: false }), "aus");
+  assert.match(tuerBild("bereit"), /var\(--ds-gold\)/);
+  assert.match(tuerBild("gesperrt"), /var\(--ds-error\)/);
+  assert.doesNotMatch(tuerBild("aus"), /glimmen\)"/);
+  // IDs der Verläufe sind je Präfix eindeutig
+  assert.match(tuerBild("bereit", "x"), /id="x-blatt"/);
+});
+
+test("Design-Tokens haben dunkel und hell dieselben Farbnamen", async () => {
+  const { TOKENS } = await import("../custom_components/portier/frontend/design.js");
+  const [dunkel, hell] = TOKENS.split(":host([hell])");
+  const namen = (t) => new Set([...t.matchAll(/(--ds-[a-z0-9-]+):/g)].map((m) => m[1]));
+  for (const n of namen(hell)) assert.ok(namen(dunkel).has(n), n);
+  assert.ok(namen(dunkel).has("--ds-gold"));
+});

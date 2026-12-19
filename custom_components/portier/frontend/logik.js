@@ -86,7 +86,9 @@ export function filtern(ereignisse, filter) {
   if (filter === "unbekannt") return ereignisse.filter((e) => ["unbekannt", "abgelehnt", "sperre"].includes(e.art));
   if (filter === "klingel") return ereignisse.filter((e) => e.art === "klingel");
   if (filter === "schloss") return ereignisse.filter((e) => e.art === "schloss");
-  return ereignisse;
+  if (filter === "tuer") return ereignisse.filter((e) => e.art === "tuer");
+  // Unter „Alle“ steht eine Öffnung nach Zugang schon beim Zugang („Tür gleich auf“)
+  return ereignisse.filter((e) => !(e.art === "tuer" && e.bewertung === "ok" && e.bezug));
 }
 
 export function tagesZahlen(ereignisse, jetzt = new Date()) {
@@ -150,6 +152,44 @@ function schlossBeschreibung(e) {
   return { titel: SCHLOSS_TITEL[e.aktion] || "Schloss", unter: `${e.wer ? `${e.wer} · ` : ""}Am Schloss ${verb}${foto}`, ton };
 }
 
+// „8 s“, „2 min“, „1 h 5 min“
+export function dauerText(sekunden) {
+  if (sekunden < 60) return `${sekunden} s`;
+  const min = Math.round(sekunden / 60);
+  if (min < 60) return `${min} min`;
+  return `${Math.floor(min / 60)} h${min % 60 ? ` ${min % 60} min` : ""}`;
+}
+
+// Öffnung der Tür (Türkontakt), die zu einem Zugang oder Klingeln gehört
+export function tuerNach(e, ereignisse) {
+  if (e.art === "klingel") {
+    return ereignisse.find((x) => x.art === "tuer" && new Date(x.zeit) >= new Date(e.zeit) &&
+      new Date(x.zeit) - new Date(e.zeit) < ZUSAMMEN_MS) || null;
+  }
+  return ereignisse.find((x) => x.art === "tuer" && x.bezug === e.id) || null;
+}
+
+// „Tür nach 40 s auf · 2 min offen“
+function tuerZusatz(e, ereignisse) {
+  const t = tuerNach(e, ereignisse);
+  if (!t) return "";
+  const nach = Math.max(0, Math.round((new Date(t.zeit) - new Date(e.zeit)) / 1000));
+  return ` · Tür ${nach < 5 ? "gleich" : `nach ${dauerText(nach)}`} auf`;
+}
+
+function tuerBeschreibung(e, ereignisse) {
+  const offen = e.dauer != null ? ` · ${dauerText(e.dauer)} offen` : " · steht offen";
+  if (e.bewertung === "einbruch") {
+    return { titel: "Tür ohne Zugang geöffnet", unter: `Schloss war verriegelt, kein Finger${offen}`, ton: "warn" };
+  }
+  if (e.bewertung === "ohne_zugang") {
+    return { titel: "Tür geöffnet", unter: `Ohne Zugang davor, wohl von innen${offen}`, ton: "neutral" };
+  }
+  const bezug = ereignisse.find((x) => x.id === e.bezug);
+  const wer = bezug ? oeffnerName(bezug) : null;
+  return { titel: "Tür geöffnet", unter: `${wer ? `Nach Zugang von ${wer}` : "Nach Zugang"}${offen}`, ton: "gut" };
+}
+
 // Zustand der Entität `lock` für die Schloss-Karte; `tuer` ist der Türkontakt ("on" = offen)
 export function schlossZustand(zustand, tuer) {
   const tuerText = tuer === "on" ? "Tür offen" : tuer === "off" ? "Tür zu" : null;
@@ -173,7 +213,7 @@ export function klingelZahlen(ereignisse, jetzt = new Date()) {
   return {
     heute: klingeln.filter((e) => tagName(e.zeit, jetzt) === "Heute").length,
     woche: klingeln.filter((e) => new Date(e.zeit) >= woche).length,
-    verpasst: klingeln.filter((e) => new Date(e.zeit) >= woche && !geoeffnetNach(e, ereignisse)).length,
+    verpasst: klingeln.filter((e) => new Date(e.zeit) >= woche && !geoeffnetNach(e, ereignisse) && !tuerNach(e, ereignisse)).length,
   };
 }
 
@@ -191,8 +231,8 @@ function fingerText(e) {
 export function beschreibung(e, ereignisse = []) {
   switch (e.art) {
     case "zugang":
-      if (e.quelle === "ha") return { titel: e.wer || "Home Assistant", unter: "Über Home Assistant geöffnet", ton: "gut" };
-      return { titel: e.person || `Finger ${e.finger_id}`, unter: `${fingerText(e)} · geöffnet`, ton: "gut" };
+      if (e.quelle === "ha") return { titel: e.wer || "Home Assistant", unter: `Über Home Assistant geöffnet${tuerZusatz(e, ereignisse)}`, ton: "gut" };
+      return { titel: e.person || `Finger ${e.finger_id}`, unter: `${fingerText(e)} · geöffnet${tuerZusatz(e, ereignisse)}`, ton: "gut" };
     case "abgelehnt":
       return { titel: e.person || `Finger ${e.finger_id}`, unter: "Erkannt, aber gesperrt", ton: "warn" };
     case "unbekannt": {
@@ -205,17 +245,19 @@ export function beschreibung(e, ereignisse = []) {
     }
     case "sperre":
       return { titel: "Sensor gesperrt", unter: "Zu viele Fehlversuche", ton: "warn" };
-    case "schloss":
-      return schlossBeschreibung(e);
+    case "schloss": {
+      const b = schlossBeschreibung(e);
+      return oeffnet(e) ? { ...b, unter: b.unter + tuerZusatz(e, ereignisse) } : b;
+    }
+    case "tuer":
+      return tuerBeschreibung(e, ereignisse);
     case "klingel": {
       const danach = geoeffnetNach(e, ereignisse);
-      return {
-        titel: "Es hat geklingelt",
-        unter: !danach ? "Nicht geöffnet"
-          : danach.art === "schloss" && danach.quelle !== "ha" && !danach.wer ? "Am Schloss geöffnet"
-          : `Geöffnet von ${oeffnerName(danach)}`,
-        ton: "neutral",
-      };
+      const tuer = tuerNach(e, ereignisse);
+      const basis = !danach ? (tuer ? "Von innen geöffnet" : "Nicht geöffnet")
+        : danach.art === "schloss" && danach.quelle !== "ha" && !danach.wer ? "Am Schloss geöffnet"
+        : `Geöffnet von ${oeffnerName(danach)}`;
+      return { titel: "Es hat geklingelt", unter: basis + tuerZusatz(e, ereignisse), ton: "neutral" };
     }
     default:
       return { titel: e.art, unter: "", ton: "neutral" };

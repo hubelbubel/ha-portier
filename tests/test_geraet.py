@@ -140,3 +140,35 @@ def test_schloss_ereignis_braucht_aktion() -> None:
 def test_alte_einstellungen_ohne_schloss_foto() -> None:
     v = g.Verzeichnis.aus_dict({"einstellungen": {"aufbewahrung_tage": 7}})
     assert v.einstellungen.schloss_foto == "bewegung"
+
+
+def test_tuer_nach_finger_ist_in_ordnung_und_dauer() -> None:
+    v = g.Verzeichnis()
+    zugang = v.ereignis(g.ZUGANG, JETZT, finger_id=1)
+    t = v.tuer_geoeffnet(JETZT + timedelta(seconds=8), verriegelt=False)
+    assert (t.bewertung, t.bezug) == (g.TUER_OK, zugang.id)
+    assert v.tuer_geschlossen(JETZT + timedelta(seconds=68)) is t
+    assert t.dauer == 60
+    assert v.tuer_geschlossen(JETZT + timedelta(seconds=90)) is None
+
+
+def test_tuer_ohne_zugang_von_innen_oder_einbruch() -> None:
+    v = g.Verzeichnis()
+    v.ereignis(g.ZUGANG, JETZT, finger_id=1)
+    spaeter = JETZT + g.TUER_FENSTER + timedelta(seconds=1)
+    assert v.tuer_geoeffnet(spaeter, verriegelt=False).bewertung == g.TUER_OHNE
+    assert v.tuer_geoeffnet(spaeter, verriegelt=True).bewertung == g.TUER_EINBRUCH
+    # Verriegeln zählt nicht als Zugang
+    v.ereignis(g.SCHLOSS, spaeter, quelle=g.QUELLE_SCHLOSS, aktion=g.VERRIEGELT)
+    assert v.zugang_vor(spaeter) is None
+
+
+def test_tuer_nachpruefen_wenn_das_schloss_spaet_meldet() -> None:
+    v = g.Verzeichnis()
+    t = v.tuer_geoeffnet(JETZT, verriegelt=True)
+    assert t.bewertung == g.TUER_EINBRUCH
+    s = v.ereignis(
+        g.SCHLOSS, JETZT + timedelta(seconds=3), quelle=g.QUELLE_SCHLOSS, aktion=g.ENTRIEGELT
+    )
+    assert v.tuer_nachpruefen(t, JETZT + timedelta(seconds=10))
+    assert (t.bewertung, t.bezug) == (g.TUER_OK, s.id)

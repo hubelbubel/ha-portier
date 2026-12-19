@@ -133,3 +133,23 @@ test("Klingeln, dann Schloss entriegelt, zählt als geöffnet", () => {
   ];
   assert.equal(beschreibung(liste[1], liste).unter, "Am Schloss geöffnet");
 });
+
+test("Türkontakt: Zugang mit „Tür nach … auf“, von innen, ohne Zugang", async () => {
+  const { dauerText } = await import("../custom_components/portier/frontend/logik.js");
+  const liste = [
+    { id: "t2", zeit: um(15, 9, 30), art: "tuer", bewertung: "einbruch", dauer: null },
+    { id: "t1", zeit: um(15, 8, 16), art: "tuer", bewertung: "ohne_zugang", dauer: 30 },
+    { id: "k", zeit: um(15, 8, 15), art: "klingel" },
+    { id: "t0", zeit: new Date(new Date(um(15, 7, 0)).getTime() + 40000).toISOString(), art: "tuer", bewertung: "ok", bezug: "z", dauer: 125 },
+    { id: "z", zeit: um(15, 7, 0), art: "zugang", person: "Alex", finger: "rechts_daumen", finger_id: 1 },
+  ];
+  assert.equal(beschreibung(liste[4], liste).unter, "Daumen rechts · geöffnet · Tür nach 40 s auf");
+  assert.equal(beschreibung(liste[3], liste).unter, "Nach Zugang von Alex · 2 min offen");
+  assert.equal(beschreibung(liste[2], liste).unter, "Von innen geöffnet · Tür nach 1 min auf");
+  assert.equal(beschreibung(liste[1], liste).titel, "Tür geöffnet");
+  assert.deepEqual(beschreibung(liste[0], liste), { titel: "Tür ohne Zugang geöffnet", unter: "Schloss war verriegelt, kein Finger · steht offen", ton: "warn" });
+  assert.equal(dauerText(3700), "1 h 2 min");
+  assert.equal(klingelZahlen(liste, jetzt).verpasst, 0);
+  assert.deepEqual(filtern(liste, "alle").map((e) => e.id), ["t2", "t1", "k", "z"]);
+  assert.equal(filtern(liste, "tuer").length, 3);
+});

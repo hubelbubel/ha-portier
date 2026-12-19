@@ -46,6 +46,7 @@ from .const import (
     SIGNAL_AKTUALISIERT,
     SPEICHERN_VERZOEGERUNG,
     STORE_VERSION,
+    TUER_NACHLAUF,
 )
 from .esp import EspGeraet
 from .schloss import zubehoer
@@ -100,12 +101,14 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         *,
         schloss: str | None = None,
         bewegung: str | None = None,
+        tuerkontakt: str | None = None,
     ) -> None:
         super().__init__(hass, _LOGGER, config_entry=entry, name=DOMAIN)
         self.esp = esp
         self.kamera = kamera
         self.schloss = schloss
         self.bewegung = bewegung
+        self.tuerkontakt = tuerkontakt
         self.schloss_zubehoer: dict[str, str] = zubehoer(hass, schloss) if schloss else {}
         self.schloss_verfolger = g.SchlossVerfolger()
         self.demo_schloss: str | None = "locked" if esp is None and schloss is None else None
@@ -180,6 +183,10 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             )
         elif self.demo_schloss:
             self.schloss_verfolger.start(self.demo_schloss)
+        if self.kontakt:
+            self._abmelden.append(
+                async_track_state_change_event(self.hass, self.kontakt, self._bei_kontakt)
+            )
         if self.ausloeser:
             self._abmelden.append(
                 async_track_state_change_event(self.hass, self.ausloeser, self._bei_regung)
@@ -221,9 +228,14 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         return self._zahl("kapazitaet") or KAPAZITAET_STANDARD
 
     @property
+    def kontakt(self) -> str | None:
+        """Türkontakt: der eigene, sonst der des Schlosses."""
+        return self.tuerkontakt or self.schloss_zubehoer.get("tuer")
+
+    @property
     def ausloeser(self) -> list[str]:
         """Entitäten, die zeigen, dass jemand an der Tür ist: Bewegungsmelder, Türkontakt."""
-        return [e for e in (self.bewegung, self.schloss_zubehoer.get("tuer")) if e]
+        return [e for e in dict.fromkeys((self.bewegung, self.kontakt)) if e]
 
     def _speichern(self) -> None:
         self._store.async_delay_save(self.verzeichnis.als_dict, SPEICHERN_VERZOEGERUNG)
@@ -289,10 +301,55 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         self.config_entry.async_create_task(
             self.hass, self._fotos_und_nachricht(eintrag), f"{DOMAIN} {eintrag.id}"
         )
+        self._melden(eintrag)
+        return eintrag
+
+    @callback
+    def _melden(self, eintrag: g.Ereignis) -> None:
         for hoerer in list(self._ereignis_hoerer):
             hoerer(eintrag)
         self.geaendert()
-        return eintrag
+
+    # --- Türkontakt -----------------------------------------------------------------
+
+    def _schloss_verriegelt(self) -> bool:
+        if self.demo_schloss:
+            return self.demo_schloss == "locked"
+        zustand = self.hass.states.get(self.schloss) if self.schloss else None
+        return zustand is not None and zustand.state in ("locked", "locking")
+
+    @callback
+    def _bei_kontakt(self, event: Event[EventStateChangedData]) -> None:
+        neu, alt = event.data["new_state"], event.data["old_state"]
+        if neu is None or alt is None:
+            return
+        if alt.state == "off" and neu.state == "on":
+            eintrag = self.verzeichnis.tuer_geoeffnet(dt_util.now(), self._schloss_verriegelt())
+            self.letztes = eintrag
+            self.geaendert()
+            self.config_entry.async_create_task(
+                self.hass, self._tuer_pruefen(eintrag), f"{DOMAIN} {eintrag.id}"
+            )
+        elif (
+            alt.state == "on"
+            and neu.state == "off"
+            and self.verzeichnis.tuer_geschlossen(dt_util.now())
+        ):
+            self.geaendert()
+
+    async def _tuer_pruefen(self, eintrag: g.Ereignis) -> None:
+        """Foto sofort (solange die Person noch in der Tür steht), dann kurz warten, ob die
+        Meldung von Finger oder Schloss noch nachkommt, erst dann Event und Nachricht."""
+        einst = self.verzeichnis.einstellungen
+        if self.kamera and (eintrag.bewertung != g.TUER_OK or g.TUER in einst.fotos_bei):
+            await self._foto(eintrag, 0)
+        await asyncio.sleep(TUER_NACHLAUF)
+        if self.verzeichnis.finde(eintrag.id) is None:
+            return
+        zeit = datetime.fromisoformat(eintrag.zeit) + timedelta(seconds=TUER_NACHLAUF)
+        self.verzeichnis.tuer_nachpruefen(eintrag, zeit)
+        self._melden(eintrag)
+        await self._benachrichtigen(eintrag)
 
     async def _fotos_und_nachricht(self, eintrag: g.Ereignis) -> None:
         """Fotos aufnehmen (beim Klingeln eine Serie), nach dem ersten benachrichtigen."""
@@ -410,7 +467,20 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             g.ABGELEHNT: (f"{name} wurde nicht eingelassen", "Fingerabdruck ist gesperrt oder aus"),
             g.ZUGANG: (f"{name} ist da", f"Haustür geöffnet · {uhr}"),
             g.SCHLOSS: self._schloss_text(eintrag, uhr),
+            g.TUER: self._tuer_text(eintrag, uhr),
         }[eintrag.art]
+
+    def _tuer_text(self, eintrag: g.Ereignis, uhr: str) -> tuple[str, str]:
+        if eintrag.bewertung == g.TUER_EINBRUCH:
+            return "Haustür geöffnet – ohne Zugang!", f"Das Schloss war verriegelt · {uhr}"
+        if eintrag.bewertung == g.TUER_OHNE:
+            return "Haustür geöffnet", f"Ohne Finger oder Schloss davor · {uhr}"
+        bezug = self.verzeichnis.finde(eintrag.bezug or "")
+        wer = None
+        if bezug is not None:
+            person = self.verzeichnis.personen.get(bezug.person_id or "")
+            wer = person.name if person else bezug.wer
+        return "Haustür geöffnet", f"{wer} ist rein · {uhr}" if wer else f"Nach Zugang · {uhr}"
 
     @staticmethod
     def _schloss_text(eintrag: g.Ereignis, uhr: str) -> tuple[str, str]:
@@ -426,7 +496,10 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
 
     async def _benachrichtigen(self, eintrag: g.Ereignis) -> None:
         einst = self.verzeichnis.einstellungen
-        if eintrag.art not in einst.benachrichtigen_bei or not einst.benachrichtigen:
+        alarm = eintrag.art == g.TUER and eintrag.bewertung == g.TUER_EINBRUCH
+        if not einst.benachrichtigen or (
+            eintrag.art not in einst.benachrichtigen_bei and not alarm
+        ):
             return
         if eintrag.art == g.SCHLOSS and eintrag.aktion == g.VERRIEGELT:
             return  # Verriegeln ist der Normalfall, dazu keine Nachricht
@@ -442,6 +515,12 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         }
         if eintrag.bild:
             daten["image"] = f"/api/{DOMAIN}/bild/{eintrag.id}"
+        if alarm:
+            # iPhone: kritische Mitteilung (auch im Fokus/stumm), Android: Alarmkanal
+            daten["push"] = {"sound": {"name": "default", "critical": 1, "volume": 1.0}}
+            daten["ttl"] = 0
+            daten["priority"] = "high"
+            daten["channel"] = "alarm_stream"
         if eintrag.art == g.KLINGEL and self.esp and "tueroeffner" in self.esp.entitaeten:
             daten["actions"] = [
                 {
@@ -720,6 +799,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             "entitaeten": self.esp.entitaeten if self.esp else {},
             "kamera": self.kamera,
             "schloss": self._schloss_stand(),
+            "tuerkontakt": self.kontakt,
             "notify_dienste": self.notify_dienste(),
             "kapazitaet": self.kapazitaet,
             "finger": list(g.FINGER),

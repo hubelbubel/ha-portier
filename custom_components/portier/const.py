@@ -6,12 +6,13 @@ from datetime import timedelta
 from typing import Final
 
 DOMAIN: Final = "portier"
-VERSION: Final = "0.3.0"
+VERSION: Final = "0.4.0"
 
 CONF_DEVICE: Final = "device_id"
 CONF_CAMERA: Final = "camera"
 CONF_LOCK: Final = "lock"
 CONF_MOTION: Final = "motion"
+CONF_DOOR: Final = "door_contact"
 DEMO: Final = "demo"
 
 PANEL_URL: Final = "portier"
@@ -29,6 +30,8 @@ SIGNAL_AKTUALISIERT: Final = "portier_aktualisiert"
 SCHLOSS_WARTEN: Final = 180  # Sekunden nach dem Entriegeln auf Bewegung oder Türkontakt warten
 SCHLOSS_BEWEGUNG_VORHER: Final = 60  # Sekunden: so frische Bewegung zählt als „jemand ist da“
 SCHLOSS_SERIE: Final = (0, 2)  # Sekunden nach dem Auslösen, zu denen ein Foto entsteht
+# Türkontakt: so lange nach dem Öffnen darf die Meldung des Zugangs noch eintreffen
+TUER_NACHLAUF: Final = 10  # Sekunden
 
 # Rollen der ESPHome-Entitäten am Fingerabdruck-ESP: Plattform und mögliche Namen
 # (so wie in der ESPHome-Konfiguration benannt). Erforderlich sind `scan` und `letzte_id`.

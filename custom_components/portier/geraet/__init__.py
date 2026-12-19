@@ -33,7 +33,16 @@ ABGELEHNT = "abgelehnt"  # erkannt, aber gesperrt oder deaktiviert
 SPERRE = "sperre"  # Sperre nach zu vielen Fehlversuchen
 KLINGEL = "klingel"
 SCHLOSS = "schloss"  # das Türschloss (Nuki) hat entriegelt, geöffnet, verriegelt oder klemmt
-ARTEN: tuple[str, ...] = (ZUGANG, UNBEKANNT, ABGELEHNT, SPERRE, KLINGEL, SCHLOSS)
+TUER = "tuer"  # der Türkontakt meldet: Tür geöffnet
+ARTEN: tuple[str, ...] = (ZUGANG, UNBEKANNT, ABGELEHNT, SPERRE, KLINGEL, SCHLOSS, TUER)
+
+# Bewertung einer Türöffnung
+TUER_OK = "ok"  # kurz davor Finger, Summer, Öffnen über HA oder Schloss entriegelt
+TUER_OHNE = "ohne_zugang"  # nichts davor, Schloss nicht verriegelt: meist von innen
+TUER_EINBRUCH = "einbruch"  # nichts davor und das Schloss war verriegelt
+TUER_BEWERTUNGEN: tuple[str, ...] = (TUER_OK, TUER_OHNE, TUER_EINBRUCH)
+# So lange vor dem Öffnen der Tür zählt ein Zugang (Auto-Unlock entriegelt oft früher)
+TUER_FENSTER = timedelta(minutes=3)
 
 # Aktionen des Schlosses im Protokoll
 ENTRIEGELT = "entriegelt"
@@ -106,6 +115,9 @@ class Ereignis:
     quelle: str | None = None  # „ha“: über Home Assistant geöffnet (App, Panel, Dashboard)
     wer: str | None = None  # Name des HA-Benutzers bei quelle „ha“
     aktion: str | None = None  # bei art „schloss“: entriegelt, geoeffnet, verriegelt, blockiert
+    bewertung: str | None = None  # bei art „tuer“: ok, ohne_zugang, einbruch
+    bezug: str | None = None  # bei art „tuer“: Ereignis, das die Tür freigegeben hat
+    dauer: int | None = None  # bei art „tuer“: Sekunden, die die Tür offen stand
 
 
 @dataclass
@@ -230,12 +242,18 @@ class Verzeichnis:
         quelle: str | None = None,
         wer: str | None = None,
         aktion: str | None = None,
+        bewertung: str | None = None,
+        bezug: str | None = None,
     ) -> Ereignis:
         """Legt ein Ereignis an und ordnet bei erkanntem Finger die Person zu."""
         if art not in ARTEN:
             raise VerzeichnisFehler("art_unbekannt")
         if (art == SCHLOSS) != (aktion is not None) or (aktion and aktion not in SCHLOSS_AKTIONEN):
             raise VerzeichnisFehler("aktion_unbekannt")
+        if (art == TUER) != (bewertung is not None) or (
+            bewertung and bewertung not in TUER_BEWERTUNGEN
+        ):
+            raise VerzeichnisFehler("bewertung_unbekannt")
         eintrag = Ereignis(
             id=uuid.uuid4().hex[:12],
             zeit=zeit.isoformat(),
@@ -244,6 +262,8 @@ class Verzeichnis:
             quelle=quelle,
             wer=wer,
             aktion=aktion,
+            bewertung=bewertung,
+            bezug=bezug,
         )
         if art in (ZUGANG, ABGELEHNT) and finger_id is not None:
             eintrag.finger_id = finger_id
@@ -270,6 +290,54 @@ class Verzeichnis:
         grenze = jetzt - timedelta(days=self.einstellungen.aufbewahrung_tage)
         alt = [e for e in self.ereignisse if e.bild and datetime.fromisoformat(e.zeit) < grenze]
         return alt
+
+    def zugang_vor(self, zeit: datetime) -> Ereignis | None:
+        """Neuester Zugang (Finger, Summer über HA, Schloss entriegelt oder geöffnet) in
+        TUER_FENSTER vor `zeit`."""
+        grenze = zeit - TUER_FENSTER
+        for e in self.ereignisse[:50]:
+            e_zeit = datetime.fromisoformat(e.zeit)
+            if e_zeit < grenze:
+                return None
+            if e_zeit <= zeit and (
+                e.art == ZUGANG or (e.art == SCHLOSS and e.aktion in OEFFNENDE_AKTIONEN)
+            ):
+                return e
+        return None
+
+    def tuer_geoeffnet(self, zeit: datetime, verriegelt: bool) -> Ereignis:
+        """Türkontakt meldet offen: einordnen und ins Protokoll.
+
+        Ohne Zugang davor ist das meist jemand, der von innen öffnet. War dabei das Schloss
+        verriegelt, kann das nicht sein: Dann ist es ein Einbruch (oder ein Schlüssel, den
+        der Nutzer an dieser Tür nicht verwendet).
+        """
+        vorher = self.zugang_vor(zeit)
+        if vorher is not None:
+            return self.ereignis(TUER, zeit, bewertung=TUER_OK, bezug=vorher.id)
+        return self.ereignis(TUER, zeit, bewertung=TUER_EINBRUCH if verriegelt else TUER_OHNE)
+
+    def tuer_nachpruefen(self, eintrag: Ereignis, bis: datetime) -> bool:
+        """Kam der Zugang erst kurz nach dem Öffnen an (Schloss meldet verzögert)? Dann ist
+        die Öffnung doch in Ordnung. Gibt True zurück, wenn sich etwas geändert hat."""
+        if eintrag.bewertung == TUER_OK:
+            return False
+        vorher = self.zugang_vor(bis)
+        if vorher is None:
+            return False
+        eintrag.bewertung = TUER_OK
+        eintrag.bezug = vorher.id
+        return True
+
+    def tuer_geschlossen(self, zeit: datetime) -> Ereignis | None:
+        """Türkontakt meldet zu: die Dauer an der letzten offenen Tür eintragen."""
+        for e in self.ereignisse[:50]:
+            if e.art == TUER:
+                if e.dauer is not None:
+                    return None
+                e.dauer = max(0, round((zeit - datetime.fromisoformat(e.zeit)).total_seconds()))
+                return e
+        return None
 
     def zugang_per_finger_seit(self, zeit: datetime) -> bool:
         """Gab es seit `zeit` einen Zugang per Finger? (Der ESP schaltet den Summer selbst.)"""
@@ -332,20 +400,27 @@ def demo(jetzt: datetime) -> Verzeichnis:
     ):
         v.finger_zuordnen(nummer, person.id, finger)
     heute = jetzt.replace(second=0, microsecond=0)
+    # In zeitlicher Reihenfolge, das Protokoll stellt die neuesten nach vorn
     eintraege: tuple[tuple[int, str, str, int | None], ...] = (
         (2, "07:40", SCHLOSS, -3),
         (2, "10:05", KLINGEL, None),
         (1, "12:40", KLINGEL, None),
         (1, "12:41", ZUGANG, -1),  # über Home Assistant geöffnet
+        (1, "12:41", TUER, -4),
         (1, "16:12", ZUGANG, 5),
+        (1, "16:12", TUER, -4),
         (0, "07:31", ZUGANG, 3),
-        (0, "07:45", SCHLOSS, -3),  # Auto-Unlock beim Weggehen ist hier ein Verriegeln
-        (0, "17:20", SCHLOSS, -2),
+        (0, "07:31", TUER, -4),
+        (0, "07:44", TUER, -4),  # von innen, ohne Zugang davor
+        (0, "07:45", SCHLOSS, -3),
         (0, "07:57", UNBEKANNT, None),
         (0, "07:57", UNBEKANNT, None),
         (0, "07:58", UNBEKANNT, None),
         (0, "08:15", KLINGEL, None),
         (0, "08:42", ZUGANG, 1),
+        (0, "08:43", TUER, -4),
+        (0, "17:20", SCHLOSS, -2),
+        (0, "17:21", TUER, -4),
     )
     for tage, uhr, art, fid in eintraege:
         h, m = (int(x) for x in uhr.split(":"))
@@ -358,6 +433,9 @@ def demo(jetzt: datetime) -> Verzeichnis:
             v.ereignis(art, zeit, quelle=QUELLE_SCHLOSS, aktion=GEOEFFNET)
         elif fid == -3:
             v.ereignis(art, zeit, quelle=QUELLE_SCHLOSS, aktion=VERRIEGELT)
+        elif fid == -4:
+            v.tuer_geoeffnet(zeit, verriegelt=False)
+            v.tuer_geschlossen(zeit + timedelta(seconds=25))
         else:
             v.ereignis(art, zeit, fid, 180 if fid is not None else None)
     return v

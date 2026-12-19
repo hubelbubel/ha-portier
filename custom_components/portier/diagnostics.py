@@ -20,6 +20,7 @@ async def async_get_config_entry_diagnostics(
         "aktionen": entry.runtime_data.esp.aktionen if entry.runtime_data.esp else {},
         "kapazitaet": stand["kapazitaet"],
         "schloss": stand["schloss"],
+        "tuerkontakt": _zustand(hass, entry.runtime_data.kontakt),
         "schloss_zustand": _zustand(hass, entry.runtime_data.schloss),
         "personen": [
             {"id": p["id"], "finger": p["finger"], "gueltig_bis": p["gueltig_bis"]}
@@ -27,7 +28,20 @@ async def async_get_config_entry_diagnostics(
         ],
         "ohne_namen": stand["ohne_namen"],
         "ereignisse": [
-            {k: e[k] for k in ("zeit", "art", "finger_id", "konfidenz", "bild", "aktion", "quelle")}
+            {
+                k: e[k]
+                for k in (
+                    "zeit",
+                    "art",
+                    "finger_id",
+                    "konfidenz",
+                    "bild",
+                    "aktion",
+                    "quelle",
+                    "bewertung",
+                    "dauer",
+                )
+            }
             for e in stand["ereignisse"][:50]
         ],
         "einstellungen": stand["einstellungen"],

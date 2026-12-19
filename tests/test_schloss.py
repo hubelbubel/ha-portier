@@ -17,6 +17,7 @@ from custom_components.portier import geraet as g
 from custom_components.portier.const import (
     CONF_CAMERA,
     CONF_DEVICE,
+    CONF_DOOR,
     CONF_LOCK,
     CONF_MOTION,
     DOMAIN,
@@ -30,6 +31,7 @@ SCHLOSS = "lock.nuki_haustuer"
 TUER = "binary_sensor.nuki_haustuer_tuer"
 BATTERIE = "sensor.nuki_haustuer_batterie"
 BEWEGUNG = "binary_sensor.einfahrt_bewegung"
+KONTAKT = "binary_sensor.haustuer_kontakt"
 
 
 @pytest.fixture(autouse=True)
@@ -37,6 +39,7 @@ def ohne_warten():
     with (
         patch("custom_components.portier.coordinator.SCHLOSS_SERIE", (0, 0)),
         patch("custom_components.portier.coordinator.SCHLOSS_WARTEN", 0.05),
+        patch("custom_components.portier.coordinator.TUER_NACHLAUF", 0),
     ):
         yield
 
@@ -68,6 +71,7 @@ async def nuki(hass: HomeAssistant) -> None:
     hass.states.async_set(TUER, "off")
     hass.states.async_set(BATTERIE, "80")
     hass.states.async_set(BEWEGUNG, "off")
+    hass.states.async_set(KONTAKT, "off")
 
 
 @pytest.fixture
@@ -245,3 +249,75 @@ async def test_einrichten_mit_schloss(hass: HomeAssistant, esp: Esp, nuki: None)
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"][CONF_LOCK] == SCHLOSS
+
+
+@pytest.fixture
+async def mit_kontakt(hass: HomeAssistant, esp: Esp, nuki: None) -> MockConfigEntry:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={
+            CONF_DEVICE: esp.device_id,
+            CONF_CAMERA: "camera.haustuer",
+            CONF_LOCK: SCHLOSS,
+            CONF_DOOR: KONTAKT,
+        },
+        unique_id=esp.device_id,
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+async def test_eigener_kontakt_vor_dem_des_schlosses(
+    hass: HomeAssistant, mit_kontakt: MockConfigEntry
+) -> None:
+    p = portier(mit_kontakt)
+    assert p.kontakt == KONTAKT
+    assert p.stand()["tuerkontakt"] == KONTAKT
+
+
+async def test_tuer_nach_entriegeln_in_ordnung(hass: HomeAssistant, mit_kontakt: MockConfigEntry) -> None:
+    p = portier(mit_kontakt)
+    p.verzeichnis.einstellungen.schloss_foto = "aus"
+    await setzen(hass, SCHLOSS, "unlocked")
+    await setzen(hass, KONTAKT, "on")
+    await hass.async_block_till_done()
+    t = p.verzeichnis.ereignisse[0]
+    assert (t.art, t.bewertung, t.bezug) == ("tuer", "ok", p.verzeichnis.ereignisse[1].id)
+    assert t.bild is False  # „Tür geöffnet“ ist nicht bei den Fotos gewählt
+    await setzen(hass, KONTAKT, "off")
+    assert t.dauer is not None
+    ereignis = hass.states.get("event.portier_ereignis")
+    assert ereignis.attributes["event_type"] == "tuer"
+    assert ereignis.attributes["bewertung"] == "ok"
+
+
+async def test_einbruch_bei_verriegeltem_schloss_mit_foto_und_alarm(
+    hass: HomeAssistant, mit_kontakt: MockConfigEntry
+) -> None:
+    nachrichten = async_mock_service(hass, "notify", "mobile_app_iphone")
+    p = portier(mit_kontakt)
+    p.verzeichnis.einstellungen.benachrichtigen = ["mobile_app_iphone"]
+    p.verzeichnis.einstellungen.benachrichtigen_bei = []  # Alarm kommt trotzdem
+    with patch("custom_components.portier.coordinator.async_get_image", AsyncMock(return_value=BILD)):
+        await setzen(hass, KONTAKT, "on")
+        await hass.async_block_till_done()
+    t = p.verzeichnis.ereignisse[0]
+    assert (t.bewertung, t.bild) == ("einbruch", True)
+    assert nachrichten[0].data["title"] == "Haustür geöffnet – ohne Zugang!"
+    assert nachrichten[0].data["data"]["push"]["sound"]["critical"] == 1
+
+
+async def test_von_innen_ohne_alarm(hass: HomeAssistant, mit_kontakt: MockConfigEntry) -> None:
+    nachrichten = async_mock_service(hass, "notify", "mobile_app_iphone")
+    p = portier(mit_kontakt)
+    p.verzeichnis.einstellungen.benachrichtigen = ["mobile_app_iphone"]
+    hass.states.async_set(SCHLOSS, "unlocked", {"supported_features": 1})
+    await hass.async_block_till_done()
+    p.verzeichnis.ereignisse.clear()
+    with patch("custom_components.portier.coordinator.async_get_image", AsyncMock(return_value=BILD)):
+        await setzen(hass, KONTAKT, "on")
+        await hass.async_block_till_done()
+    assert p.verzeichnis.ereignisse[0].bewertung == "ohne_zugang"
+    assert nachrichten == []

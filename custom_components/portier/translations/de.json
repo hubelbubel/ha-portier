@@ -3,18 +3,20 @@
     "step": {
       "user": {
         "title": "Portier einrichten",
-        "description": "Wähle den ESP mit dem Fingerabdrucksensor und, falls vorhanden, Kamera, Türschloss und Bewegungsmelder an der Tür.",
+        "description": "Wähle den ESP mit dem Fingerabdrucksensor und, falls vorhanden, Kamera, Türschloss, Bewegungsmelder und Türkontakt.",
         "data": {
           "device_id": "Fingerabdruck-ESP",
           "camera": "Kamera an der Haustür",
           "lock": "Türschloss",
-          "motion": "Bewegungsmelder vor der Tür"
+          "motion": "Bewegungsmelder vor der Tür",
+          "door_contact": "Türkontakt"
         },
         "data_description": {
           "device_id": "Das ESPHome-Gerät mit dem Fingerabdrucksensor. Portier sucht dort die Entitäten „Fingerabdruck“ und „Door Fingerprint Last Finger ID“ sowie die Aktionen zum Anlernen und Löschen.",
           "camera": "Optional. Bei Zugängen, unbekannten Fingern und Klingeln speichert Portier ein Foto, nur lokal in Home Assistant.",
           "lock": "Optional, etwa ein Nuki. Portier bedient es im Panel (verriegeln, entriegeln, Falle ziehen) und trägt jede Änderung ins Protokoll ein.",
-          "motion": "Optional. Öffnet das Schloss von selbst (Auto-Unlock), macht Portier das Foto erst, wenn hier oder am Türkontakt des Schlosses etwas passiert, höchstens 3 Minuten lang."
+          "motion": "Optional. Öffnet das Schloss von selbst (Auto-Unlock), macht Portier das Foto erst, wenn hier oder am Türkontakt des Schlosses etwas passiert, höchstens 3 Minuten lang.",
+          "door_contact": "Optional, ein Fenster- oder Türkontakt an der Haustür. Portier trägt jedes Öffnen ein und prüft, ob kurz davor ein Finger, der Summer oder das Schloss geöffnet hat. Ohne Angabe nimmt Portier den Türsensor des Schlosses, falls es einen hat."
         }
       },
       "reconfigure": {
@@ -23,13 +25,15 @@
           "device_id": "Fingerabdruck-ESP",
           "camera": "Kamera an der Haustür",
           "lock": "Türschloss",
-          "motion": "Bewegungsmelder vor der Tür"
+          "motion": "Bewegungsmelder vor der Tür",
+          "door_contact": "Türkontakt"
         },
         "data_description": {
           "device_id": "Das ESPHome-Gerät mit dem Fingerabdrucksensor. Portier sucht dort die Entitäten „Fingerabdruck“ und „Door Fingerprint Last Finger ID“ sowie die Aktionen zum Anlernen und Löschen.",
           "camera": "Optional. Bei Zugängen, unbekannten Fingern und Klingeln speichert Portier ein Foto, nur lokal in Home Assistant.",
           "lock": "Optional, etwa ein Nuki. Portier bedient es im Panel (verriegeln, entriegeln, Falle ziehen) und trägt jede Änderung ins Protokoll ein.",
-          "motion": "Optional. Öffnet das Schloss von selbst (Auto-Unlock), macht Portier das Foto erst, wenn hier oder am Türkontakt des Schlosses etwas passiert, höchstens 3 Minuten lang."
+          "motion": "Optional. Öffnet das Schloss von selbst (Auto-Unlock), macht Portier das Foto erst, wenn hier oder am Türkontakt des Schlosses etwas passiert, höchstens 3 Minuten lang.",
+          "door_contact": "Optional, ein Fenster- oder Türkontakt an der Haustür. Portier trägt jedes Öffnen ein und prüft, ob kurz davor ein Finger, der Summer oder das Schloss geöffnet hat. Ohne Angabe nimmt Portier den Türsensor des Schlosses, falls es einen hat."
         }
       }
     },
@@ -64,7 +68,8 @@
               "abgelehnt": "Abgelehnt",
               "sperre": "Sperre",
               "klingel": "Klingel",
-              "schloss": "Türschloss"
+              "schloss": "Türschloss",
+              "tuer": "Tür geöffnet"
             }
           }
         }

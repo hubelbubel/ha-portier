@@ -1,5 +1,12 @@
 # Änderungen
 
+## 0.4.0 – 19.12.2026
+
+- Türkontakt: Bei „Neu konfigurieren“ einen Fenster- oder Türkontakt an der Haustür wählen (ohne Angabe nimmt Portier den Türsensor des Schlosses). Jedes Öffnen steht im Protokoll, mit der Dauer, wie lange die Tür offen war. Neuer Filter „Tür“.
+- Portier prüft jedes Öffnen: Gab es in den 3 Minuten davor einen Finger, den Summer, ein Öffnen über Home Assistant oder hat das Schloss entriegelt, ist alles in Ordnung. Ohne Zugang davor steht „wohl von innen“ da. War dabei das Schloss verriegelt, meldet Portier „Tür ohne Zugang geöffnet“, macht ein Foto und schickt eine kritische Mitteilung, auch wenn sonst keine Nachrichten gewählt sind.
+- Bei Zugängen und Klingeln steht jetzt, wann die Tür danach wirklich aufging („Tür nach 40 s auf“). Ein Klingeln, nach dem die Tür von innen geöffnet wurde, zählt nicht mehr als verpasst.
+- Die Haustür-Karte zeigt „Tür offen“, solange der Kontakt offen meldet.
+
 ## 0.3.0 – 19.12.2026
 
 - Türschloss (etwa Nuki) in Portier: Bei der Einrichtung bzw. unter „Neu konfigurieren“ das Schloss wählen. Im Protokoll erscheint eine eigene Karte mit Zustand, Türkontakt und Batterie und den Knöpfen Verriegeln, Entriegeln und Öffnen (Falle ziehen). Entriegeln und Öffnen gehen nur mit Gedrückthalten.

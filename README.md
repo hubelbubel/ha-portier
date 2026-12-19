@@ -20,6 +20,7 @@ Portier arbeitet mit einem selbstgebauten Fingerabdruck-Öffner: ESP32 mit Grow-
 | Anlernen | Finger auf der Hand antippen, auflegen, Fortschritt live im Panel; Portier sucht die freie ID selbst |
 | Sicherheit | Fingerabdruck an/aus, Fehlversuche bis zur Sperre, Sperre aufheben, Zustand des Sensors |
 | Fotos | Beim Klingeln immer, bei Zugang und unbekanntem Finger wählbar; nur lokal, nach 7–90 Tagen automatisch gelöscht |
+| Türkontakt | Optional: jedes Öffnen der Tür im Protokoll mit Dauer, geprüft gegen Finger, Summer und Schloss; Alarm, wenn die Tür bei verriegeltem Schloss ohne Zugang aufgeht |
 | Türschloss | Optional, etwa ein Nuki: Zustand, Türkontakt, Batterie; Verriegeln, Entriegeln und Falle ziehen im Panel; jede Änderung im Protokoll |
 | Automationen | Event `event.portier_ereignis` mit Person und Finger (beim Schloss `aktion`, `quelle`, `wer`), Sensoren „Zuletzt geöffnet von“ und „Zuletzt geöffnet“ |
 
@@ -35,6 +36,7 @@ Die Entscheidung, ob die Tür aufgeht, trifft weiterhin der ESP. Fällt Home Ass
 | Kamera | optional, jede Kamera-Entität in HA (z. B. eine HomeKit-Türklingel) |
 | Türschloss | optional, jede `lock`-Entität; „Öffnen“ (Falle ziehen) nur, wenn das Schloss es kann (Nuki-Integration und Nuki-MQTT ja, über Matter je nach Firmware) |
 | Bewegungsmelder | optional, jeder `binary_sensor` vor der Tür |
+| Türkontakt | optional, jeder `binary_sensor` an der Haustür (`on` = offen); sonst der Türsensor des Schlosses |
 
 ## ESPHome
 
@@ -93,11 +95,23 @@ Portier liest die `lock`-Entität des Schlosses und sucht am selben Gerät den T
 
 Bei „Wenn jemand da ist“ kommt die Nachricht gleich beim Entriegeln, das Foto steht danach im Protokoll.
 
+## Türkontakt
+
+Geht die Tür auf (Kontakt von `off` nach `on`), sucht Portier den neuesten Zugang davor und ordnet das Öffnen ein. Das Foto entsteht sofort, Bewertung, Event und Nachricht 10 Sekunden später: So lange darf die Meldung von Finger oder Schloss noch nachkommen.
+
+| Bewertung | Bedingung | Protokoll | Foto | Nachricht |
+|---|---|---|---|---|
+| In Ordnung | in den 3 Minuten davor Finger, Summer oder Öffnen über HA, oder Schloss entriegelt bzw. Falle gezogen | „Tür geöffnet – nach Zugang von …“ | wenn „Tür geöffnet“ bei den Fotos gewählt | wenn „Tür geöffnet“ gewählt |
+| Ohne Zugang | nichts davor, Schloss nicht verriegelt (meist von innen) | „Tür geöffnet – ohne Zugang davor, wohl von innen“ | ja | wenn „Tür geöffnet“ gewählt |
+| Alarm | nichts davor und Schloss verriegelt | „Tür ohne Zugang geöffnet“, rot | ja | immer an alle gewählten Handys, als kritische Mitteilung (iPhone) bzw. Alarmkanal (Android) |
+
+Ohne Türschloss gibt es keinen Alarm, denn Portier kann dann „von innen“ und „von außen ohne Zugang“ nicht unterscheiden. Ein Schlüssel im Zylinder meldet sich nicht: Wer die verriegelte Tür mit dem Schlüssel öffnet, löst den Alarm aus. Schließt die Tür, steht die Dauer am Eintrag. Event `event.portier_ereignis` mit Typ `tuer` und Attribut `bewertung` (`ok`, `ohne_zugang`, `einbruch`) für eigene Automationen.
+
 ## Installation
 
 1. In HACS → Benutzerdefinierte Repositories → `https://github.com/hubelbubel/ha-portier`, Typ „Integration“. Für Vorabversionen „Beta-Versionen anzeigen“ einschalten.
 2. Portier installieren, Home Assistant neu starten.
-3. Einstellungen → Geräte & Dienste → Integration hinzufügen → Portier. Fingerabdruck-ESP wählen und, falls vorhanden, Kamera, Türschloss und Bewegungsmelder.
+3. Einstellungen → Geräte & Dienste → Integration hinzufügen → Portier. Fingerabdruck-ESP wählen und, falls vorhanden, Kamera, Türschloss, Bewegungsmelder und Türkontakt.
 4. In der Seitenleiste erscheint „Portier“.
 
 **Schon angelernte Finger:** Portier weiß anfangs nicht, wem welche ID gehört. Sobald ein Finger einmal erkannt wird, steht er unter „Personen“ als „Finger 3 – ohne Namen“ und lässt sich dort zuordnen.
@@ -133,4 +147,4 @@ Das Panel (`custom_components/portier/frontend/`) braucht keinen Build-Schritt. 
 
 ## Stand
 
-Version 0.3.0.
+Version 0.4.0.

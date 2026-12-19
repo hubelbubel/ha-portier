@@ -45,14 +45,21 @@ FELDER: dict[str, dict[str, T]] = {
             "Optional. When the lock opens by itself (auto-unlock), Portier takes the photo only once this sensor or the lock's door sensor triggers, for up to 3 minutes.",
         ),
     },
+    "door_contact": {
+        "data": ("Türkontakt", "Door contact"),
+        "help": (
+            "Optional, ein Fenster- oder Türkontakt an der Haustür. Portier trägt jedes Öffnen ein und prüft, ob kurz davor ein Finger, der Summer oder das Schloss geöffnet hat. Ohne Angabe nimmt Portier den Türsensor des Schlosses, falls es einen hat.",
+            "Optional, a window or door contact on the front door. Portier logs every opening and checks whether a finger, the buzzer or the lock opened shortly before. If empty, Portier uses the lock's door sensor, if it has one.",
+        ),
+    },
 }
 CONFIG: dict[str, Any] = {
     "step": {
         "user": {
             "title": ("Portier einrichten", "Set up Portier"),
             "description": (
-                "Wähle den ESP mit dem Fingerabdrucksensor und, falls vorhanden, Kamera, Türschloss und Bewegungsmelder an der Tür.",
-                "Choose the ESP with the fingerprint reader and, if available, the door camera, lock and motion sensor.",
+                "Wähle den ESP mit dem Fingerabdrucksensor und, falls vorhanden, Kamera, Türschloss, Bewegungsmelder und Türkontakt.",
+                "Choose the ESP with the fingerprint reader and, if available, the door camera, lock, motion sensor and door contact.",
             ),
         },
         "reconfigure": {"title": ("Portier ändern", "Change Portier")},
@@ -96,6 +103,7 @@ EVENT_TYPEN: dict[str, T] = {
     "sperre": ("Sperre", "Lockout"),
     "klingel": ("Klingel", "Doorbell"),
     "schloss": ("Türschloss", "Door lock"),
+    "tuer": ("Tür geöffnet", "Door opened"),
 }
 EXCEPTIONS: dict[str, T] = {
     "esp_fehlt": (

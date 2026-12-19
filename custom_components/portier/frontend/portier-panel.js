@@ -3,7 +3,7 @@
 
 import {
   FINGER_NAMEN, HAND, bandProzent, beschreibung, datumKurz, direktlink, filtern, geoeffnetNach, geraeteName,
-  grossAnfang, gruppieren, initialen, klingelZahlen, oeffnet, schlossZustand, tagesZahlen, tuerZustand, uhrzeit,
+  grossAnfang, gruppieren, initialen, klingelZahlen, oeffnet, schlossZustand, tagesZahlen, tuerNach, tuerZustand, uhrzeit,
   zahlenText, zusammenfassen,
 } from "./logik.js";
 import { BRUECKE, TOKENS } from "./design.js";
@@ -405,7 +405,7 @@ class PortierPanel extends HTMLElement {
       online: an("online"), aktiv: an("aktiv"), gesperrt: an("gesperrt"),
       anzahl: zahl("anzahl"), kapazitaet: zahl("kapazitaet") ?? this._stand.kapazitaet, stufe: zahl("stufe"),
       schloss: sch ? (sch.demo_zustand || zustandVon(sch.entitaet)) : undefined,
-      schlossTuer: sch ? zustandVon(sch.tuer) : undefined,
+      tuer: zustandVon(this._stand.tuerkontakt),
       schlossBatterie: sch ? zustandVon(sch.batterie) : undefined,
     };
   }
@@ -437,11 +437,12 @@ class PortierPanel extends HTMLElement {
     const bildZustand = tuerBildZustand(st);
     const ton = { bereit: "ok", aus: "warn", gesperrt: "fehler", offline: "fehler" }[bildZustand];
     const letzter = s.ereignisse.find((e) => e.art === "zugang");
-    const unter = zustand.unter || (letzter ? `Zuletzt <b>${uhrzeit(letzter.zeit)}</b> · ${esc(letzter.person || "Finger " + letzter.finger_id)}` : "Noch kein Zugang");
+    const tuerOffen = st.tuer === "on" ? "<b>Tür offen</b> · " : "";
+    const unter = tuerOffen + (zustand.unter || (letzter ? `Zuletzt <b>${uhrzeit(letzter.zeit)}</b> · ${esc(letzter.person || letzter.wer || "Finger " + letzter.finger_id)}` : "Noch kein Zugang"));
     const zahlen = tagesZahlen(s.ereignisse);
     const heute = s.ereignisse.filter((e) => new Date(e.zeit).toDateString() === new Date().toDateString() &&
-      (e.art !== "schloss" || oeffnet(e) || e.aktion === "blockiert"));
-    const farbe = { zugang: "var(--ds-ok)", unbekannt: "var(--ds-error)", abgelehnt: "var(--ds-error)", sperre: "var(--ds-error)", schloss: "var(--ds-gold)" };
+      (e.art !== "schloss" || oeffnet(e) || e.aktion === "blockiert") && (e.art !== "tuer" || e.bewertung === "einbruch"));
+    const farbe = { zugang: "var(--ds-ok)", unbekannt: "var(--ds-error)", abgelehnt: "var(--ds-error)", sperre: "var(--ds-error)", schloss: "var(--ds-gold)", tuer: "var(--ds-error)" };
     const jetzt = bandProzent(new Date().toISOString());
     let html = `<section class="karte geraet" aria-label="Haustür">
       <div><div class="name">Haustür</div><div class="zustand ${ton}"><span class="punkt-z"></span>${zustand.titel}</div>
@@ -457,6 +458,7 @@ class PortierPanel extends HTMLElement {
     html += this._schlossKarte();
     const filter = [["alle", "Alle"], ["zugang", "Zugänge"], ["unbekannt", "Unbekannt"], ["klingel", "Klingel"]];
     if (s.schloss || s.ereignisse.some((e) => e.art === "schloss")) filter.push(["schloss", "Schloss"]);
+    if (s.tuerkontakt || s.ereignisse.some((e) => e.art === "tuer")) filter.push(["tuer", "Tür"]);
     html += `<div class="chips filter" role="group" aria-label="Filter">${filter.map(([id, n]) =>
       `<button class="chip ${this._filter === id ? "an" : ""}" aria-pressed="${this._filter === id}" data-aktion="filter" data-wert="${id}">${n}</button>`).join("")}</div>`;
     const liste = zusammenfassen(filtern(s.ereignisse, this._filter));
@@ -478,7 +480,7 @@ class PortierPanel extends HTMLElement {
     const sch = this._stand.schloss;
     if (!sch) return "";
     const st = this._status();
-    const z = schlossZustand(st.schloss, st.schlossTuer);
+    const z = schlossZustand(st.schloss, st.tuer);
     const name = sch.entitaet ? this._hass.states[sch.entitaet]?.attributes?.friendly_name : null;
     const batterie = st.schlossBatterie == null ? null
       : st.schlossBatterie === "on" ? "Batterie schwach" : st.schlossBatterie === "off" ? null
@@ -522,7 +524,7 @@ class PortierPanel extends HTMLElement {
     for (const g of gruppieren(liste.slice(0, 120))) {
       html += `<h2 class="gruppe">${g.name}</h2><div class="galerie">`;
       for (const e of g.eintraege) {
-        const offen = geoeffnetNach(e, s.ereignisse);
+        const offen = geoeffnetNach(e, s.ereignisse) || tuerNach(e, s.ereignisse);
         const text = offen ? esc(beschreibung(e, s.ereignisse).unter) : "Nicht geöffnet";
         html += `<button class="besuch" data-aktion="detail" data-wert="${e.id}" aria-label="Klingeln um ${uhrzeit(e.zeit)}, ${text}">
           <span class="besuch-bild">${e.bild ? `<img data-bild="${e.id}" alt="">` : icon("klingel", 28)}
@@ -596,10 +598,12 @@ class PortierPanel extends HTMLElement {
       ${zeile("Erkennungsstufe", st.stufe != null ? `${st.stufe} von 5` : "–")}
       ${zeile("Klingel", s.entitaeten.klingel ? "Verbunden" : "Nicht gefunden")}
       ${s.schloss ? zeile("Türschloss", st.schloss && schlossZustand(st.schloss).erreichbar ? '<span class="lampe"></span>Verbunden' : '<span class="lampe aus"></span>Nicht erreichbar') : ""}
-      ${s.schloss ? zeile("Türkontakt", s.schloss.tuer ? "Vom Schloss" : "Keiner") : ""}
+      ${s.schloss || s.tuerkontakt ? zeile("Türkontakt", !s.tuerkontakt ? "Keiner" : s.schloss?.tuer === s.tuerkontakt ? "Vom Schloss"
+        : esc(this._hass.states[s.tuerkontakt]?.attributes?.friendly_name || s.tuerkontakt)) : ""}
       ${s.schloss ? zeile("Bewegungsmelder", s.schloss.bewegung ? esc(this._hass.states[s.schloss.bewegung]?.attributes?.friendly_name || s.schloss.bewegung) : "Keiner") : ""}</section>`;
     const kamera = s.kamera ? this._hass.states[s.kamera] : null;
     const fotos = [["zugang", "Zugang"], ["unbekannt", "Unbekannt"]];
+    if (s.tuerkontakt) fotos.push(["tuer", "Tür geöffnet"]);
     const tage = [7, 14, 30, 90];
     html += `<section class="karte zeilen" style="margin-top:10px" aria-label="Kamera">
       ${zeile("Kamera", s.kamera ? esc(kamera?.attributes?.friendly_name || s.kamera) : "Keine gewählt")}
@@ -607,7 +611,7 @@ class PortierPanel extends HTMLElement {
         <div class="chips" style="margin:8px 0 0;gap:6px">${fotos.map(([id, n]) => {
           const an = s.einstellungen.fotos_bei.includes(id);
           return `<button class="chip wahl ${an ? "an" : ""}" aria-pressed="${an}" data-aktion="foto-bei" data-wert="${id}" ${this._admin ? "" : "disabled"}>${an ? icon("haken", 14) : ""}${n}</button>`;
-        }).join("")}</div><p class="leise" style="margin:8px 0 0;font-size:12px">Beim Klingeln immer, als Serie aus drei Fotos.</p></div>
+        }).join("")}</div><p class="leise" style="margin:8px 0 0;font-size:12px">Beim Klingeln immer, als Serie aus drei Fotos.${s.tuerkontakt ? " Öffnet sich die Tür ohne Zugang davor, auch immer." : ""}</p></div>
         ${s.schloss ? this._schlossFoto() : ""}
         <div class="zeile" style="min-height:56px"><span><span style="display:block">Fotos aufbewahren</span><span class="leise" style="font-size:12px">Nur lokal in Home Assistant</span></span>
         <select data-aktion="aufbewahrung" aria-label="Aufbewahrung" ${this._admin ? "" : "disabled"}>${tage.map((t) => `<option value="${t}" ${s.einstellungen.aufbewahrung_tage === t ? "selected" : ""}>${t} Tage</option>`).join("")}</select></div>` : ""}
@@ -639,8 +643,9 @@ class PortierPanel extends HTMLElement {
     const chip = (aktion, id, name, an) => `<button class="chip wahl ${an ? "an" : ""}" aria-pressed="${an}" data-aktion="${aktion}" data-wert="${id}" ${this._admin ? "" : "disabled"}>${an ? icon("haken", 14) : ""}${esc(name)}</button>`;
     const bei = [["klingel", "Klingel"], ["unbekannt", "Unbekannter Finger"], ["sperre", "Sperre"], ["abgelehnt", "Abgelehnt"], ["zugang", "Jeder Zugang"]];
     if (s.schloss) bei.push(["schloss", "Schloss öffnet"]);
+    if (s.tuerkontakt) bei.push(["tuer", "Tür geöffnet"]);
     let html = `<section class="karte abschnitt" aria-label="Benachrichtigungen"><h3>Benachrichtigungen</h3>
-      <p class="leise" style="margin:4px 0 0;font-size:13px;line-height:1.4">Mit Foto. Beim Klingeln mit Knopf „Tür öffnen“ – auf dem iPhone erst nach Face ID, und nur 10 Minuten lang.</p>`;
+      <p class="leise" style="margin:4px 0 0;font-size:13px;line-height:1.4">Mit Foto. Beim Klingeln mit Knopf „Tür öffnen“ – auf dem iPhone erst nach Face ID, und nur 10 Minuten lang.${s.tuerkontakt && s.schloss ? " Geht die Tür bei verriegeltem Schloss ohne Zugang auf, kommt immer eine kritische Mitteilung." : ""}</p>`;
     if (!s.notify_dienste.length) {
       return html + '<p class="leise" style="margin:12px 0 0;font-size:13px">Kein Handy gefunden. Dafür muss die Home-Assistant-App auf dem Handy angemeldet sein.</p></section>';
     }
@@ -680,7 +685,7 @@ class PortierPanel extends HTMLElement {
     const hauptbild = bildId && n ? `${bildId}_${n}` : bildId;
     let html = `<div class="kopf">${this._zurueckKnopf(s.zurueckText || "Protokoll")}<span style="flex:1"></span>${this._admin ? `<button class="ikon" data-aktion="eintrag-loeschen" data-wert="${e.id}" aria-label="Eintrag löschen">${icon("muell", 20)}</button>` : ""}</div>
       <div class="inhalt"><div class="foto">${hauptbild ? `<img data-bild="${hauptbild}" alt="Foto der Kamera">` : `<span>${this._stand.kamera ? "Kein Foto" : "Keine Kamera eingerichtet"}</span>`}
-        <span class="marke-o" style="left:14px;bottom:14px">${datumKurz(e.zeit)} · ${uhrzeit(e.zeit)}</span>${b.ton === "warn" ? `<span class="badge">${{ unbekannt: "Unbekannt", schloss: "Blockiert", sperre: "Gesperrt" }[e.art] || "Abgelehnt"}</span>` : ""}</div>
+        <span class="marke-o" style="left:14px;bottom:14px">${datumKurz(e.zeit)} · ${uhrzeit(e.zeit)}</span>${b.ton === "warn" ? `<span class="badge">${{ unbekannt: "Unbekannt", schloss: "Blockiert", sperre: "Gesperrt", tuer: "Ohne Zugang" }[e.art] || "Abgelehnt"}</span>` : ""}</div>
       ${e.bilder > 1 ? `<div class="serie" role="group" aria-label="Fotoserie">${Array.from({ length: e.bilder }, (_, i) =>
         `<button class="${i === n ? "an" : ""}" data-aktion="serie" data-wert="${i}" aria-label="Foto ${i + 1}" aria-pressed="${i === n}"><img data-bild="${bildId}${i ? `_${i}` : ""}" alt=""></button>`).join("")}</div>` : ""}
       <h1 class="titel" style="margin-top:20px;font-size:24px${b.ton === "warn" ? ";color:var(--ds-error)" : ""}">${esc(b.titel)}</h1><p class="unter" style="font-size:14px">${esc(b.unter)}${e.konfidenz ? ` · Übereinstimmung ${e.konfidenz}` : ""}</p>`;

@@ -17,6 +17,7 @@ from .bild import BildView
 from .const import (
     CONF_CAMERA,
     CONF_DEVICE,
+    CONF_DOOR,
     CONF_LOCK,
     CONF_MOTION,
     DEMO,
@@ -55,6 +56,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: PortierConfigEntry) -> b
         entry.data.get(CONF_CAMERA),
         schloss=entry.data.get(CONF_LOCK),
         bewegung=entry.data.get(CONF_MOTION),
+        tuerkontakt=entry.data.get(CONF_DOOR),
     )
     await coordinator.async_laden()
     entry.runtime_data = coordinator

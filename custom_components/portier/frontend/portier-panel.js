@@ -3,8 +3,8 @@
 
 import {
   FINGER_NAMEN, HAND, bandProzent, beschreibung, datumKurz, direktlink, filtern, geoeffnetNach, geraeteName,
-  grossAnfang, gruppieren, initialen, klingelZahlen, tagesZahlen, tuerZustand, uhrzeit, zahlenText,
-  zusammenfassen,
+  grossAnfang, gruppieren, initialen, klingelZahlen, oeffnet, schlossZustand, tagesZahlen, tuerZustand, uhrzeit,
+  zahlenText, zusammenfassen,
 } from "./logik.js";
 import { BRUECKE, TOKENS } from "./design.js";
 import { tuerBild, tuerBildZustand } from "./bilder.js";
@@ -27,6 +27,8 @@ const ICON = {
   sanduhr: '<path d="M7 3.5h10M7 20.5h10M8 3.5c0 5 8 5 8 8.5s-8 3.5-8 8.5M16 3.5c0 5-8 5-8 8.5"/>',
   haken: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   klingel: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
+  verriegelt: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/><path d="M12 14.5v2"/>',
+  entriegelt: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 7.6-1.7"/><path d="M12 14.5v2"/>',
 };
 const icon = (name, groesse = 22) =>
   `<svg width="${groesse}" height="${groesse}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON[name]}</svg>`;
@@ -117,6 +119,10 @@ p.unter{margin:6px 4px 0;font-size:13px;color:var(--ds-text-2)}
 .halten.offen{background:var(--ds-gold);color:var(--ds-on-gold)}
 .halten small{font-size:11px;font-weight:600;color:var(--ds-text-2)}.halten.offen small{color:var(--ds-on-gold)}
 .halten:disabled{opacity:.45;cursor:default}
+.schloss-knoepfe{grid-column:1/-1;display:flex;justify-content:space-between;gap:8px;margin-top:16px;padding-top:16px;border-top:1px solid var(--ds-line)}
+.schloss-knoepfe .halten{width:72px;height:72px}
+.schloss-knoepfe .halten small{font-size:10.5px}
+.schloss-neben{font-size:13px;color:var(--ds-text-2);margin-top:6px;line-height:1.4}
 .band{position:relative;height:30px;margin:18px 0 0}
 .band .basis{position:absolute;left:0;right:0;top:13px;height:4px;border-radius:2px;background:var(--ds-surface-3)}
 .band .vorbei{position:absolute;left:0;top:13px;height:4px;border-radius:2px;background:var(--ds-gold)}
@@ -393,9 +399,14 @@ class PortierPanel extends HTMLElement {
       const n = s ? parseFloat(s.state) : NaN;
       return Number.isFinite(n) ? n : null;
     };
+    const sch = this._stand.schloss;
+    const zustandVon = (id) => (id ? this._hass.states[id]?.state : undefined);
     return {
       online: an("online"), aktiv: an("aktiv"), gesperrt: an("gesperrt"),
       anzahl: zahl("anzahl"), kapazitaet: zahl("kapazitaet") ?? this._stand.kapazitaet, stufe: zahl("stufe"),
+      schloss: sch ? (sch.demo_zustand || zustandVon(sch.entitaet)) : undefined,
+      schlossTuer: sch ? zustandVon(sch.tuer) : undefined,
+      schlossBatterie: sch ? zustandVon(sch.batterie) : undefined,
     };
   }
 
@@ -428,8 +439,9 @@ class PortierPanel extends HTMLElement {
     const letzter = s.ereignisse.find((e) => e.art === "zugang");
     const unter = zustand.unter || (letzter ? `Zuletzt <b>${uhrzeit(letzter.zeit)}</b> · ${esc(letzter.person || "Finger " + letzter.finger_id)}` : "Noch kein Zugang");
     const zahlen = tagesZahlen(s.ereignisse);
-    const heute = s.ereignisse.filter((e) => new Date(e.zeit).toDateString() === new Date().toDateString());
-    const farbe = { zugang: "var(--ds-ok)", unbekannt: "var(--ds-error)", abgelehnt: "var(--ds-error)", sperre: "var(--ds-error)" };
+    const heute = s.ereignisse.filter((e) => new Date(e.zeit).toDateString() === new Date().toDateString() &&
+      (e.art !== "schloss" || oeffnet(e) || e.aktion === "blockiert"));
+    const farbe = { zugang: "var(--ds-ok)", unbekannt: "var(--ds-error)", abgelehnt: "var(--ds-error)", sperre: "var(--ds-error)", schloss: "var(--ds-gold)" };
     const jetzt = bandProzent(new Date().toISOString());
     let html = `<section class="karte geraet" aria-label="Haustür">
       <div><div class="name">Haustür</div><div class="zustand ${ton}"><span class="punkt-z"></span>${zustand.titel}</div>
@@ -442,7 +454,9 @@ class PortierPanel extends HTMLElement {
       <div class="jetzt" style="left:${jetzt}%"></div></div>
       <div class="stunden"><span>06</span><span>10</span><span>14</span><span>18</span><span>22</span></div>
       <div class="geraet-unten"><div class="neben">${unter}</div>${this._haltenKnopf()}</div></section>`;
+    html += this._schlossKarte();
     const filter = [["alle", "Alle"], ["zugang", "Zugänge"], ["unbekannt", "Unbekannt"], ["klingel", "Klingel"]];
+    if (s.schloss || s.ereignisse.some((e) => e.art === "schloss")) filter.push(["schloss", "Schloss"]);
     html += `<div class="chips filter" role="group" aria-label="Filter">${filter.map(([id, n]) =>
       `<button class="chip ${this._filter === id ? "an" : ""}" aria-pressed="${this._filter === id}" data-aktion="filter" data-wert="${id}">${n}</button>`).join("")}</div>`;
     const liste = zusammenfassen(filtern(s.ereignisse, this._filter));
@@ -456,6 +470,32 @@ class PortierPanel extends HTMLElement {
       html += "</div>";
     }
     return html;
+  }
+
+  // Türschloss (Nuki): Zustand, Türkontakt, Batterie und Bedienung. Verriegeln mit einem
+  // Tipp, Entriegeln und Falle ziehen nur mit Gedrückthalten, wie der Türsummer.
+  _schlossKarte() {
+    const sch = this._stand.schloss;
+    if (!sch) return "";
+    const st = this._status();
+    const z = schlossZustand(st.schloss, st.schlossTuer);
+    const name = sch.entitaet ? this._hass.states[sch.entitaet]?.attributes?.friendly_name : null;
+    const batterie = st.schlossBatterie == null ? null
+      : st.schlossBatterie === "on" ? "Batterie schwach" : st.schlossBatterie === "off" ? null
+      : Number.isFinite(parseFloat(st.schlossBatterie)) ? `Batterie ${Math.round(parseFloat(st.schlossBatterie))} %` : null;
+    const neben = [z.tuer, batterie, sch.demo_zustand ? "Demo" : null].filter(Boolean).join(" · ");
+    const kann = z.erreichbar;
+    const rund = (wert, ic, text) => `<button class="halten" data-halten="${wert}" data-text="${text}" ${kann ? "" : "disabled"} aria-label="Gedrückt halten: ${text}">
+        <svg class="ring" viewBox="0 0 84 84" fill="none" aria-hidden="true"><circle cx="42" cy="42" r="39" stroke="var(--ds-surface-3)" stroke-width="3"/><circle class="fort" cx="42" cy="42" r="39" stroke="var(--ds-gold)" stroke-width="3" stroke-linecap="round" transform="rotate(-90 42 42)"/></svg>
+        ${icon(ic)}<small>${text}</small></button>`;
+    return `<section class="karte geraet" style="margin-top:10px" aria-label="Türschloss">
+      <div style="grid-column:1/-1"><div class="name">${esc(name || "Türschloss")}</div><div class="zustand ${z.ton}"><span class="punkt-z"></span>${z.titel}</div>
+        ${neben ? `<div class="schloss-neben">${esc(neben)}</div>` : ""}</div>
+      <div class="schloss-knoepfe">
+        <button class="halten" data-aktion="schloss-verriegeln" ${kann && st.schloss !== "locked" ? "" : "disabled"} aria-label="Verriegeln">${icon("verriegelt")}<small>Verriegeln</small></button>
+        ${rund("entriegeln", "entriegelt", "Entriegeln")}
+        ${sch.kann_oeffnen ? rund("oeffnen", "tuer", "Öffnen") : ""}
+      </div></section>`;
   }
 
   _haltenKnopf() {
@@ -554,7 +594,10 @@ class PortierPanel extends HTMLElement {
       ${zeile("Sensor", s.demo ? "Demo" : st.online === false ? '<span class="lampe aus"></span>Offline' : '<span class="lampe"></span>Verbunden')}
       ${zeile("Belegung", `<span class="mono">${st.anzahl ?? "–"} / ${st.kapazitaet ?? "–"}</span>`)}
       ${zeile("Erkennungsstufe", st.stufe != null ? `${st.stufe} von 5` : "–")}
-      ${zeile("Klingel", s.entitaeten.klingel ? "Verbunden" : "Nicht gefunden")}</section>`;
+      ${zeile("Klingel", s.entitaeten.klingel ? "Verbunden" : "Nicht gefunden")}
+      ${s.schloss ? zeile("Türschloss", st.schloss && schlossZustand(st.schloss).erreichbar ? '<span class="lampe"></span>Verbunden' : '<span class="lampe aus"></span>Nicht erreichbar') : ""}
+      ${s.schloss ? zeile("Türkontakt", s.schloss.tuer ? "Vom Schloss" : "Keiner") : ""}
+      ${s.schloss ? zeile("Bewegungsmelder", s.schloss.bewegung ? esc(this._hass.states[s.schloss.bewegung]?.attributes?.friendly_name || s.schloss.bewegung) : "Keiner") : ""}</section>`;
     const kamera = s.kamera ? this._hass.states[s.kamera] : null;
     const fotos = [["zugang", "Zugang"], ["unbekannt", "Unbekannt"]];
     const tage = [7, 14, 30, 90];
@@ -565,6 +608,7 @@ class PortierPanel extends HTMLElement {
           const an = s.einstellungen.fotos_bei.includes(id);
           return `<button class="chip wahl ${an ? "an" : ""}" aria-pressed="${an}" data-aktion="foto-bei" data-wert="${id}" ${this._admin ? "" : "disabled"}>${an ? icon("haken", 14) : ""}${n}</button>`;
         }).join("")}</div><p class="leise" style="margin:8px 0 0;font-size:12px">Beim Klingeln immer, als Serie aus drei Fotos.</p></div>
+        ${s.schloss ? this._schlossFoto() : ""}
         <div class="zeile" style="min-height:56px"><span><span style="display:block">Fotos aufbewahren</span><span class="leise" style="font-size:12px">Nur lokal in Home Assistant</span></span>
         <select data-aktion="aufbewahrung" aria-label="Aufbewahrung" ${this._admin ? "" : "disabled"}>${tage.map((t) => `<option value="${t}" ${s.einstellungen.aufbewahrung_tage === t ? "selected" : ""}>${t} Tage</option>`).join("")}</select></div>` : ""}
     </section>`;
@@ -572,11 +616,29 @@ class PortierPanel extends HTMLElement {
     return html;
   }
 
+  _schlossFoto() {
+    const s = this._stand;
+    const modus = s.einstellungen.schloss_foto;
+    const wahl = [["bewegung", "Wenn jemand da ist"], ["sofort", "Sofort"], ["aus", "Nie"]];
+    const ausloeser = [s.schloss.bewegung && "Bewegungsmelder", s.schloss.tuer && "Türkontakt"].filter(Boolean).join(" oder ");
+    const hinweis = {
+      bewegung: ausloeser ? `Foto erst, wenn ${ausloeser} anspricht, höchstens 3 Minuten nach dem Entriegeln. So gibt es bei Auto-Unlock kein Foto von der leeren Einfahrt.`
+        : "Ohne Bewegungsmelder und Türkontakt gibt es das Foto sofort. Einen Bewegungsmelder unter Neu konfigurieren wählen.",
+      sofort: "Foto gleich beim Entriegeln oder Öffnen.",
+      aus: "Kein Foto, wenn das Schloss öffnet.",
+    }[modus];
+    return `<div style="padding:12px 0;border-bottom:1px solid var(--ds-surface-3)"><div class="leise" style="font-size:13px">Foto, wenn das Schloss öffnet</div>
+      <div class="chips" style="margin:8px 0 0;gap:6px">${wahl.map(([id, n]) =>
+        `<button class="chip ${modus === id ? "an" : ""}" aria-pressed="${modus === id}" data-aktion="schloss-foto" data-wert="${id}" ${this._admin ? "" : "disabled"}>${n}</button>`).join("")}</div>
+      <p class="leise" style="margin:8px 0 0;font-size:12px;line-height:1.4">${hinweis}</p></div>`;
+  }
+
   _nachrichten() {
     const s = this._stand;
     const e = s.einstellungen;
     const chip = (aktion, id, name, an) => `<button class="chip wahl ${an ? "an" : ""}" aria-pressed="${an}" data-aktion="${aktion}" data-wert="${id}" ${this._admin ? "" : "disabled"}>${an ? icon("haken", 14) : ""}${esc(name)}</button>`;
     const bei = [["klingel", "Klingel"], ["unbekannt", "Unbekannter Finger"], ["sperre", "Sperre"], ["abgelehnt", "Abgelehnt"], ["zugang", "Jeder Zugang"]];
+    if (s.schloss) bei.push(["schloss", "Schloss öffnet"]);
     let html = `<section class="karte abschnitt" aria-label="Benachrichtigungen"><h3>Benachrichtigungen</h3>
       <p class="leise" style="margin:4px 0 0;font-size:13px;line-height:1.4">Mit Foto. Beim Klingeln mit Knopf „Tür öffnen“ – auf dem iPhone erst nach Face ID, und nur 10 Minuten lang.</p>`;
     if (!s.notify_dienste.length) {
@@ -618,7 +680,7 @@ class PortierPanel extends HTMLElement {
     const hauptbild = bildId && n ? `${bildId}_${n}` : bildId;
     let html = `<div class="kopf">${this._zurueckKnopf(s.zurueckText || "Protokoll")}<span style="flex:1"></span>${this._admin ? `<button class="ikon" data-aktion="eintrag-loeschen" data-wert="${e.id}" aria-label="Eintrag löschen">${icon("muell", 20)}</button>` : ""}</div>
       <div class="inhalt"><div class="foto">${hauptbild ? `<img data-bild="${hauptbild}" alt="Foto der Kamera">` : `<span>${this._stand.kamera ? "Kein Foto" : "Keine Kamera eingerichtet"}</span>`}
-        <span class="marke-o" style="left:14px;bottom:14px">${datumKurz(e.zeit)} · ${uhrzeit(e.zeit)}</span>${b.ton === "warn" ? `<span class="badge">${e.art === "unbekannt" ? "Unbekannt" : "Abgelehnt"}</span>` : ""}</div>
+        <span class="marke-o" style="left:14px;bottom:14px">${datumKurz(e.zeit)} · ${uhrzeit(e.zeit)}</span>${b.ton === "warn" ? `<span class="badge">${{ unbekannt: "Unbekannt", schloss: "Blockiert", sperre: "Gesperrt" }[e.art] || "Abgelehnt"}</span>` : ""}</div>
       ${e.bilder > 1 ? `<div class="serie" role="group" aria-label="Fotoserie">${Array.from({ length: e.bilder }, (_, i) =>
         `<button class="${i === n ? "an" : ""}" data-aktion="serie" data-wert="${i}" aria-label="Foto ${i + 1}" aria-pressed="${i === n}"><img data-bild="${bildId}${i ? `_${i}` : ""}" alt=""></button>`).join("")}</div>` : ""}
       <h1 class="titel" style="margin-top:20px;font-size:24px${b.ton === "warn" ? ";color:var(--ds-error)" : ""}">${esc(b.titel)}</h1><p class="unter" style="font-size:14px">${esc(b.unter)}${e.konfidenz ? ` · Übereinstimmung ${e.konfidenz}` : ""}</p>`;
@@ -792,6 +854,11 @@ class PortierPanel extends HTMLElement {
         if (!confirm("Eintrag und Foto löschen?")) return;
         await this._ws({ type: "portier/ereignis/loeschen", ereignis_id: wert });
         this._oeffnen(null); break;
+      case "schloss-verriegeln":
+        await this._ws({ type: "portier/schloss", befehl: "verriegeln" });
+        this._melden("Wird verriegelt …"); break;
+      case "schloss-foto":
+        await this._ws({ type: "portier/einstellungen", schloss_foto: wert }); break;
       case "entsperren":
         await this._hass.callService("button", "press", { entity_id: this._stand.entitaeten.sperre_aufheben }); break;
       case "foto-bei": {
@@ -829,11 +896,14 @@ class PortierPanel extends HTMLElement {
       knopf.classList.add("drueckt");
       this._haltenTimer = setTimeout(async () => {
         knopf.classList.remove("drueckt");
+        const befehl = knopf.dataset.halten;
+        const text = knopf.dataset.text || "Halten";
         try {
-          await this._ws({ type: "portier/oeffnen" });
+          if (befehl) await this._ws({ type: "portier/schloss", befehl });
+          else await this._ws({ type: "portier/oeffnen" });
           knopf.classList.add("offen");
-          knopf.querySelector("small").textContent = "Offen";
-          setTimeout(() => { knopf.classList.remove("offen"); knopf.querySelector("small").textContent = "Halten"; }, 2500);
+          knopf.querySelector("small").textContent = befehl === "entriegeln" ? "Entriegelt" : "Offen";
+          setTimeout(() => { knopf.classList.remove("offen"); knopf.querySelector("small").textContent = text; }, 2500);
         } catch { /* gemeldet */ }
       }, HALTEN_MS);
     } else {

@@ -109,3 +109,27 @@ test("Design-Tokens haben dunkel und hell dieselben Farbnamen", async () => {
   for (const n of namen(hell)) assert.ok(namen(dunkel).has(n), n);
   assert.ok(namen(dunkel).has("--ds-gold"));
 });
+
+test("Türschloss im Protokoll: am Schloss, über Home Assistant, blockiert", async () => {
+  const { schlossZustand, oeffnet } = await import("../custom_components/portier/frontend/logik.js");
+  assert.deepEqual(beschreibung({ art: "schloss", aktion: "entriegelt", quelle: "schloss", bild: true }),
+    { titel: "Entriegelt", unter: "Am Schloss entriegelt · mit Foto", ton: "gut" });
+  assert.deepEqual(beschreibung({ art: "schloss", aktion: "geoeffnet", quelle: "ha", wer: "Sam" }),
+    { titel: "Sam", unter: "Schloss über Home Assistant Falle gezogen", ton: "gut" });
+  assert.equal(beschreibung({ art: "schloss", aktion: "blockiert", quelle: "schloss" }).ton, "warn");
+  assert.equal(beschreibung({ art: "schloss", aktion: "verriegelt", quelle: "schloss" }).ton, "neutral");
+  assert.equal(oeffnet({ art: "schloss", aktion: "verriegelt" }), false);
+  assert.deepEqual(filtern([{ art: "schloss" }, { art: "zugang" }], "schloss"), [{ art: "schloss" }]);
+  const z = schlossZustand("locked", "off");
+  assert.equal(z.titel, "Verriegelt");
+  assert.equal(z.tuer, "Tür zu");
+  assert.equal(schlossZustand("unavailable").erreichbar, false);
+});
+
+test("Klingeln, dann Schloss entriegelt, zählt als geöffnet", () => {
+  const liste = [
+    { id: "s", zeit: um(15, 8, 17), art: "schloss", aktion: "entriegelt", quelle: "schloss" },
+    { id: "k", zeit: um(15, 8, 15), art: "klingel" },
+  ];
+  assert.equal(beschreibung(liste[1], liste).unter, "Am Schloss geöffnet");
+});

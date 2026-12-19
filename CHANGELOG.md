@@ -1,5 +1,13 @@
 # Änderungen
 
+## 0.3.0 – 19.12.2026
+
+- Türschloss (etwa Nuki) in Portier: Bei der Einrichtung bzw. unter „Neu konfigurieren“ das Schloss wählen. Im Protokoll erscheint eine eigene Karte mit Zustand, Türkontakt und Batterie und den Knöpfen Verriegeln, Entriegeln und Öffnen (Falle ziehen). Entriegeln und Öffnen gehen nur mit Gedrückthalten.
+- Jedes Entriegeln, Öffnen, Verriegeln und Blockieren steht im Protokoll, mit dem Namen des Benutzers, wenn es über Home Assistant kam, sonst „Am Schloss“ (Nuki-App, Auto-Unlock, Keypad, Drehknauf). Neuer Filter „Schloss“.
+- Foto beim Entriegeln: Standard ist „Wenn jemand da ist“. Portier wartet bis zu 3 Minuten auf den Bewegungsmelder (neu wählbar bei der Einrichtung) oder den Türkontakt des Schlosses, damit Auto-Unlock kein Foto der leeren Einfahrt macht. Umstellbar auf „Sofort“ oder „Nie“ unter Sicherheit.
+- Benachrichtigung „Schloss öffnet“ wählbar; beim Verriegeln kommt keine Nachricht.
+- Wird nach dem Klingeln mit dem Schloss geöffnet, zählt das Klingeln als geöffnet.
+
 ## 0.2.1 – 17.12.2026
 
 - Die schwebende Navigationsleiste am Handy sitzt tiefer, näher am unteren Rand. Der Abstand zum Rand wurde bisher doppelt gerechnet.

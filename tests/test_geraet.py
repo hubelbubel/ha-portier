@@ -81,3 +81,62 @@ def test_protokoll_begrenzt() -> None:
     for _ in range(g.MAX_EREIGNISSE + 5):
         v.ereignis(g.KLINGEL, JETZT)
     assert len(v.ereignisse) == g.MAX_EREIGNISSE
+
+
+def test_schloss_verfolger_auto_unlock_und_falle() -> None:
+    s = g.SchlossVerfolger()
+    s.start("locked")
+    t = JETZT
+    assert s.zustand("unlocking", t) is None
+    a = s.zustand("unlocked", t)
+    assert (a.aktion, a.quelle, a.wer) == (g.ENTRIEGELT, g.QUELLE_SCHLOSS, None)
+    assert s.zustand("unavailable", t) is None  # Funkloch: Zustand bleibt gemerkt
+    assert s.zustand("unlocked", t) is None
+    assert s.zustand("opening", t) is None
+    assert s.zustand("open", t).aktion == g.GEOEFFNET
+    assert s.zustand("unlocked", t) is None  # Nuki fällt nach dem Falle-Ziehen zurück
+    assert s.zustand("locked", t, am_schloss="Keypad").wer == "Keypad"
+    assert s.zustand("jammed", t).aktion == g.BLOCKIERT
+
+
+def test_schloss_verfolger_nur_opening_dann_unlocked_ist_oeffnen() -> None:
+    s = g.SchlossVerfolger()
+    s.start("unlocked")
+    s.zustand("opening", JETZT)
+    assert s.zustand("unlocked", JETZT).aktion == g.GEOEFFNET
+
+
+def test_schloss_verfolger_erster_zustand_zaehlt_nicht() -> None:
+    s = g.SchlossVerfolger()
+    s.start("unavailable")
+    assert s.zustand("locked", JETZT) is None
+    assert s.zustand("unlocked", JETZT) is not None
+
+
+def test_schloss_befehl_aus_portier_traegt_den_benutzer() -> None:
+    s = g.SchlossVerfolger()
+    s.start("locked")
+    s.befohlen(g.GEOEFFNET, "Sam", JETZT)
+    # verriegelt: erst entriegeln, dann Falle ziehen; beides gehört zum Befehl
+    assert s.zustand("unlocked", JETZT) == g.SchlossAenderung(g.ENTRIEGELT, g.QUELLE_HA, "Sam")
+    assert s.zustand("open", JETZT) == g.SchlossAenderung(g.GEOEFFNET, g.QUELLE_HA, "Sam")
+    # Befehl verbraucht: die nächste Änderung kommt vom Schloss
+    assert s.zustand("locked", JETZT).quelle == g.QUELLE_SCHLOSS
+    # Zu alter Befehl zählt nicht mehr
+    s.befohlen(g.ENTRIEGELT, "Sam", JETZT)
+    assert s.zustand("unlocked", JETZT + timedelta(minutes=5)).quelle == g.QUELLE_SCHLOSS
+
+
+def test_schloss_ereignis_braucht_aktion() -> None:
+    v = g.Verzeichnis()
+    with pytest.raises(g.VerzeichnisFehler):
+        v.ereignis(g.SCHLOSS, JETZT)
+    with pytest.raises(g.VerzeichnisFehler):
+        v.ereignis(g.ZUGANG, JETZT, aktion=g.ENTRIEGELT)
+    e = v.ereignis(g.SCHLOSS, JETZT, quelle=g.QUELLE_SCHLOSS, aktion=g.GEOEFFNET)
+    assert g.Verzeichnis.aus_dict(v.als_dict()).ereignisse[0] == e
+
+
+def test_alte_einstellungen_ohne_schloss_foto() -> None:
+    v = g.Verzeichnis.aus_dict({"einstellungen": {"aufbewahrung_tage": 7}})
+    assert v.einstellungen.schloss_foto == "bewegung"

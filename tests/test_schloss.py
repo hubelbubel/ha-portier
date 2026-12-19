@@ -1,0 +1,247 @@
+"""Türschloss (Nuki) in Portier: Bedienung, Protokoll, Foto nach Bewegung."""
+
+from __future__ import annotations
+
+import asyncio
+from unittest.mock import AsyncMock, patch
+
+from homeassistant.components.camera import Image
+from homeassistant.config_entries import SOURCE_USER
+from homeassistant.core import Context, HomeAssistant
+from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import device_registry as dr, entity_registry as er
+import pytest
+from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
+
+from custom_components.portier import geraet as g
+from custom_components.portier.const import (
+    CONF_CAMERA,
+    CONF_DEVICE,
+    CONF_LOCK,
+    CONF_MOTION,
+    DOMAIN,
+)
+from custom_components.portier.coordinator import PortierCoordinator
+
+from .conftest import Esp
+
+BILD = Image("image/jpeg", b"\xff\xd8jpeg")
+SCHLOSS = "lock.nuki_haustuer"
+TUER = "binary_sensor.nuki_haustuer_tuer"
+BATTERIE = "sensor.nuki_haustuer_batterie"
+BEWEGUNG = "binary_sensor.einfahrt_bewegung"
+
+
+@pytest.fixture(autouse=True)
+def ohne_warten():
+    with (
+        patch("custom_components.portier.coordinator.SCHLOSS_SERIE", (0, 0)),
+        patch("custom_components.portier.coordinator.SCHLOSS_WARTEN", 0.05),
+    ):
+        yield
+
+
+@pytest.fixture
+async def nuki(hass: HomeAssistant) -> None:
+    """Ein Nuki wie von der Nuki-Integration: Schloss, Türsensor, Batterie an einem Gerät."""
+    quelle = MockConfigEntry(domain="nuki")
+    quelle.add_to_hass(hass)
+    geraet = dr.async_get(hass).async_get_or_create(
+        config_entry_id=quelle.entry_id, identifiers={("nuki", "123")}, name="Haustür"
+    )
+    reg = er.async_get(hass)
+    for plattform, objekt, klasse in (
+        ("lock", "nuki_haustuer", None),
+        ("binary_sensor", "nuki_haustuer_tuer", "door"),
+        ("sensor", "nuki_haustuer_batterie", "battery"),
+    ):
+        reg.async_get_or_create(
+            plattform,
+            "nuki",
+            objekt,
+            suggested_object_id=objekt,
+            device_id=geraet.id,
+            config_entry=quelle,
+            original_device_class=klasse,
+        )
+    hass.states.async_set(SCHLOSS, "locked", {"supported_features": 1, "friendly_name": "Haustür"})
+    hass.states.async_set(TUER, "off")
+    hass.states.async_set(BATTERIE, "80")
+    hass.states.async_set(BEWEGUNG, "off")
+
+
+@pytest.fixture
+async def mit_schloss(hass: HomeAssistant, esp: Esp, nuki: None) -> MockConfigEntry:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={
+            CONF_DEVICE: esp.device_id,
+            CONF_CAMERA: "camera.haustuer",
+            CONF_LOCK: SCHLOSS,
+            CONF_MOTION: BEWEGUNG,
+        },
+        unique_id=esp.device_id,
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+def portier(entry: MockConfigEntry) -> PortierCoordinator:
+    return entry.runtime_data
+
+
+async def setzen(hass: HomeAssistant, entity_id: str, zustand: str, **kw) -> None:
+    alt = hass.states.get(entity_id)
+    hass.states.async_set(entity_id, zustand, alt.attributes if alt else None, **kw)
+    await hass.async_block_till_done()
+
+
+async def test_zubehoer_am_geraet_gefunden(hass: HomeAssistant, mit_schloss: MockConfigEntry) -> None:
+    stand = portier(mit_schloss).stand()["schloss"]
+    assert stand["tuer"] == TUER
+    assert stand["batterie"] == BATTERIE
+    assert stand["kann_oeffnen"] is True
+    assert portier(mit_schloss).ausloeser == [BEWEGUNG, TUER]
+
+
+async def test_auto_unlock_ohne_bewegung_kein_foto_mit_bewegung_foto(
+    hass: HomeAssistant, mit_schloss: MockConfigEntry
+) -> None:
+    p = portier(mit_schloss)
+    kamera = AsyncMock(return_value=BILD)
+    with (
+        patch("custom_components.portier.coordinator.async_get_image", kamera),
+        patch("custom_components.portier.coordinator.SCHLOSS_WARTEN", 30),
+    ):
+        hass.states.async_set(SCHLOSS, "unlocked", hass.states.get(SCHLOSS).attributes)
+        for _ in range(5):
+            await asyncio.sleep(0)
+        e = p.verzeichnis.ereignisse[0]
+        assert (e.art, e.aktion, e.quelle) == ("schloss", "entriegelt", "schloss")
+        assert e.bild is False  # niemand vor der Tür: wartet
+        assert kamera.await_count == 0
+        await setzen(hass, BEWEGUNG, "on")
+        await hass.async_block_till_done()
+    assert e.bild is True
+    assert e.bilder == 2
+    ereignis = hass.states.get("event.portier_ereignis")
+    assert ereignis.attributes["event_type"] == "schloss"
+    assert ereignis.attributes["aktion"] == "entriegelt"
+
+
+async def test_bewegung_schon_da_foto_sofort(hass: HomeAssistant, mit_schloss: MockConfigEntry) -> None:
+    await setzen(hass, BEWEGUNG, "on")
+    with patch("custom_components.portier.coordinator.async_get_image", AsyncMock(return_value=BILD)):
+        await setzen(hass, SCHLOSS, "unlocked")
+        await hass.async_block_till_done()
+    assert portier(mit_schloss).verzeichnis.ereignisse[0].bild is True
+
+
+async def test_verriegeln_ohne_foto(hass: HomeAssistant, mit_schloss: MockConfigEntry) -> None:
+    await setzen(hass, BEWEGUNG, "on")
+    kamera = AsyncMock(return_value=BILD)
+    with patch("custom_components.portier.coordinator.async_get_image", kamera):
+        await setzen(hass, SCHLOSS, "unlocked")
+        await setzen(hass, SCHLOSS, "locked")
+        await hass.async_block_till_done()
+    e = portier(mit_schloss).verzeichnis.ereignisse[0]
+    assert (e.aktion, e.bild) == ("verriegelt", False)
+
+
+async def test_foto_aus(hass: HomeAssistant, mit_schloss: MockConfigEntry) -> None:
+    portier(mit_schloss).verzeichnis.einstellungen.schloss_foto = "aus"
+    await setzen(hass, BEWEGUNG, "on")
+    kamera = AsyncMock(return_value=BILD)
+    with patch("custom_components.portier.coordinator.async_get_image", kamera):
+        await setzen(hass, SCHLOSS, "unlocked")
+        await hass.async_block_till_done()
+    assert kamera.await_count == 0
+
+
+async def test_bedienen_im_panel_mit_benutzer(
+    hass: HomeAssistant, mit_schloss: MockConfigEntry, hass_ws_client, hass_admin_user
+) -> None:
+    aufrufe = {d: async_mock_service(hass, "lock", d) for d in ("lock", "unlock", "open")}
+    ws = await hass_ws_client(hass)
+    await ws.send_json_auto_id({"type": "portier/schloss", "befehl": "oeffnen"})
+    antwort = await ws.receive_json()
+    assert antwort["success"], antwort
+    assert aufrufe["open"][0].data == {"entity_id": SCHLOSS}
+    # Das Schloss meldet sich später, ohne Benutzer im Kontext
+    await setzen(hass, SCHLOSS, "unlocked")
+    await setzen(hass, SCHLOSS, "open")
+    await setzen(hass, SCHLOSS, "unlocked")
+    arten = [(e.aktion, e.quelle, e.wer) for e in portier(mit_schloss).verzeichnis.ereignisse]
+    name = hass_admin_user.name
+    assert arten == [("geoeffnet", "ha", name), ("entriegelt", "ha", name)]
+    await ws.send_json_auto_id({"type": "portier/schloss", "befehl": "verriegeln"})
+    assert (await ws.receive_json())["success"]
+    assert len(aufrufe["lock"]) == 1
+
+
+async def test_dashboard_mit_benutzer_im_kontext(
+    hass: HomeAssistant, mit_schloss: MockConfigEntry, hass_admin_user
+) -> None:
+    await setzen(hass, SCHLOSS, "unlocked", context=Context(user_id=hass_admin_user.id))
+    e = portier(mit_schloss).verzeichnis.ereignisse[0]
+    assert (e.quelle, e.wer) == ("ha", hass_admin_user.name)
+
+
+async def test_ohne_falle_kein_oeffnen(
+    hass: HomeAssistant, mit_schloss: MockConfigEntry, hass_ws_client
+) -> None:
+    hass.states.async_set(SCHLOSS, "locked", {"supported_features": 0})
+    ws = await hass_ws_client(hass)
+    await ws.send_json_auto_id({"type": "portier/schloss", "befehl": "oeffnen"})
+    antwort = await ws.receive_json()
+    assert not antwort["success"]
+
+
+async def test_ohne_schloss_fehler(hass: HomeAssistant, loaded: MockConfigEntry, hass_ws_client) -> None:
+    ws = await hass_ws_client(hass)
+    await ws.send_json_auto_id({"type": "portier/schloss", "befehl": "entriegeln"})
+    antwort = await ws.receive_json()
+    assert not antwort["success"]
+    assert portier(loaded).stand()["schloss"] is None
+
+
+async def test_nachricht_beim_oeffnen_nicht_beim_verriegeln(
+    hass: HomeAssistant, mit_schloss: MockConfigEntry
+) -> None:
+    nachrichten = async_mock_service(hass, "notify", "mobile_app_iphone")
+    einst = portier(mit_schloss).verzeichnis.einstellungen
+    einst.benachrichtigen = ["mobile_app_iphone"]
+    einst.benachrichtigen_bei = [g.SCHLOSS]
+    einst.schloss_foto = "aus"
+    await setzen(hass, SCHLOSS, "unlocked")
+    await setzen(hass, SCHLOSS, "locked")
+    await hass.async_block_till_done()
+    assert [n.data["title"] for n in nachrichten] == ["Haustür entriegelt"]
+
+
+async def test_demo_schloss(hass: HomeAssistant, hass_ws_client) -> None:
+    entry = MockConfigEntry(domain=DOMAIN, data={CONF_DEVICE: "demo"})
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    ws = await hass_ws_client(hass)
+    await ws.send_json_auto_id({"type": "portier/schloss", "befehl": "oeffnen"})
+    assert (await ws.receive_json())["success"]
+    p = portier(entry)
+    assert p.verzeichnis.ereignisse[0].aktion == "geoeffnet"
+    assert p.stand()["schloss"]["demo_zustand"] == "unlocked"
+
+
+async def test_einrichten_mit_schloss(hass: HomeAssistant, esp: Esp, nuki: None) -> None:
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": SOURCE_USER})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_DEVICE: esp.device_id, CONF_LOCK: "lock.gibtsnicht"}
+    )
+    assert result["errors"] == {CONF_LOCK: "schloss_fehlt"}
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {CONF_DEVICE: esp.device_id, CONF_LOCK: SCHLOSS, CONF_MOTION: BEWEGUNG}
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_LOCK] == SCHLOSS

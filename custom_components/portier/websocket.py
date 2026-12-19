@@ -1,4 +1,5 @@
-"""Websocket-Befehle für das Panel. Verwalten dürfen nur Administratoren, öffnen alle."""
+"""Websocket-Befehle für das Panel. Verwalten dürfen nur Administratoren, öffnen und das
+Schloss bedienen alle."""
 
 from __future__ import annotations
 
@@ -85,6 +86,24 @@ async def ws_oeffnen(
     p: PortierCoordinator,
 ) -> None:
     await p.oeffnen(Context(user_id=conn.user.id if conn.user else None))
+    conn.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): "portier/schloss",
+        probatio.Required("befehl"): probatio.In(("verriegeln", "entriegeln", "oeffnen")),
+    }
+)
+@websocket_api.async_response
+@_mit_portier
+async def ws_schloss(
+    hass: HomeAssistant,
+    conn: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    p: PortierCoordinator,
+) -> None:
+    await p.schloss_befehl(msg["befehl"], Context(user_id=conn.user.id if conn.user else None))
     conn.send_result(msg["id"])
 
 
@@ -207,6 +226,7 @@ async def ws_anlernen_abbrechen(
         probatio.Optional("fotos_bei"): [probatio.In(g.ARTEN)],
         probatio.Optional("benachrichtigen"): [str],
         probatio.Optional("benachrichtigen_bei"): [probatio.In(g.ARTEN)],
+        probatio.Optional("schloss_foto"): probatio.In(g.SCHLOSS_FOTO),
     }
 )
 @websocket_api.require_admin
@@ -228,6 +248,8 @@ async def ws_einstellungen(
         e.benachrichtigen = [d for d in dict.fromkeys(msg["benachrichtigen"]) if d in erlaubt]
     if "benachrichtigen_bei" in msg:
         e.benachrichtigen_bei = list(dict.fromkeys(msg["benachrichtigen_bei"]))
+    if "schloss_foto" in msg:
+        e.schloss_foto = msg["schloss_foto"]
     p.geaendert()
     conn.send_result(msg["id"])
 
@@ -254,6 +276,7 @@ def async_register(hass: HomeAssistant) -> None:
         ws_stand,
         ws_abonnieren,
         ws_oeffnen,
+        ws_schloss,
         ws_person_speichern,
         ws_person_loeschen,
         ws_finger_zuordnen,

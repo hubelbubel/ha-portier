@@ -14,7 +14,17 @@ from homeassistant.helpers.typing import ConfigType
 
 from . import websocket
 from .bild import BildView
-from .const import CONF_CAMERA, CONF_DEVICE, DEMO, DOMAIN, PANEL_URL, STATIC_URL, VERSION
+from .const import (
+    CONF_CAMERA,
+    CONF_DEVICE,
+    CONF_LOCK,
+    CONF_MOTION,
+    DEMO,
+    DOMAIN,
+    PANEL_URL,
+    STATIC_URL,
+    VERSION,
+)
 from .coordinator import PortierConfigEntry, PortierCoordinator
 from .esp import finde
 
@@ -38,7 +48,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: PortierConfigEntry) -> b
         esp = finde(hass, entry.data[CONF_DEVICE])
         if esp is None or not esp.vollstaendig:
             raise ConfigEntryNotReady(translation_domain=DOMAIN, translation_key="esp_fehlt")
-    coordinator = PortierCoordinator(hass, entry, esp, entry.data.get(CONF_CAMERA))
+    coordinator = PortierCoordinator(
+        hass,
+        entry,
+        esp,
+        entry.data.get(CONF_CAMERA),
+        schloss=entry.data.get(CONF_LOCK),
+        bewegung=entry.data.get(CONF_MOTION),
+    )
     await coordinator.async_laden()
     entry.runtime_data = coordinator
     coordinator.async_starten()

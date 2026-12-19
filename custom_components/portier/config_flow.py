@@ -1,4 +1,4 @@
-"""Einrichtung: Fingerabdruck-ESP und Kamera wählen, prüfen, anlegen."""
+"""Einrichtung: ESP, Kamera, Türschloss und Bewegungsmelder wählen, prüfen, anlegen."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from homeassistant.helpers.selector import (
 )
 import probatio
 
-from .const import CONF_CAMERA, CONF_DEVICE, DEMO, DOMAIN
+from .const import CONF_CAMERA, CONF_DEVICE, CONF_LOCK, CONF_MOTION, DEMO, DOMAIN
 from .esp import finde
 
 TITLE = "Portier"
@@ -30,6 +30,14 @@ def _schema(defaults: Mapping[str, Any]) -> probatio.Schema:
                 CONF_CAMERA,
                 description={"suggested_value": defaults.get(CONF_CAMERA)},
             ): EntitySelector(EntitySelectorConfig(domain="camera")),
+            probatio.Optional(
+                CONF_LOCK,
+                description={"suggested_value": defaults.get(CONF_LOCK)},
+            ): EntitySelector(EntitySelectorConfig(domain="lock")),
+            probatio.Optional(
+                CONF_MOTION,
+                description={"suggested_value": defaults.get(CONF_MOTION)},
+            ): EntitySelector(EntitySelectorConfig(domain="binary_sensor")),
         }
     )
 
@@ -47,9 +55,14 @@ class PortierConfigFlow(ConfigFlow, domain=DOMAIN):
             return {CONF_DEVICE: "keine_entitaeten"}
         if "enroll" not in esp.aktionen or "delete" not in esp.aktionen:
             return {CONF_DEVICE: "keine_aktionen"}
-        kamera = user_input.get(CONF_CAMERA)
-        if kamera and self.hass.states.get(kamera) is None:
-            return {CONF_CAMERA: "kamera_fehlt"}
+        for feld, fehler in (
+            (CONF_CAMERA, "kamera_fehlt"),
+            (CONF_LOCK, "schloss_fehlt"),
+            (CONF_MOTION, "bewegung_fehlt"),
+        ):
+            wert = user_input.get(feld)
+            if wert and self.hass.states.get(wert) is None:
+                return {feld: fehler}
         return {}
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:

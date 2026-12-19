@@ -3,32 +3,42 @@
     "step": {
       "user": {
         "title": "Set up Portier",
-        "description": "Choose the ESP with the fingerprint reader and, if available, the door camera.",
+        "description": "Choose the ESP with the fingerprint reader and, if available, the door camera, lock and motion sensor.",
         "data": {
           "device_id": "Fingerprint ESP",
-          "camera": "Front door camera"
+          "camera": "Front door camera",
+          "lock": "Door lock",
+          "motion": "Motion sensor at the door"
         },
         "data_description": {
           "device_id": "The ESPHome device with the fingerprint reader. Portier looks there for the entities “Fingerabdruck” and “Door Fingerprint Last Finger ID” and the enroll and delete actions.",
-          "camera": "Optional. On access, unknown fingers and doorbell rings Portier stores a photo, locally in Home Assistant only."
+          "camera": "Optional. On access, unknown fingers and doorbell rings Portier stores a photo, locally in Home Assistant only.",
+          "lock": "Optional, for example a Nuki. Portier controls it in the panel (lock, unlock, unlatch) and logs every change.",
+          "motion": "Optional. When the lock opens by itself (auto-unlock), Portier takes the photo only once this sensor or the lock's door sensor triggers, for up to 3 minutes."
         }
       },
       "reconfigure": {
         "title": "Change Portier",
         "data": {
           "device_id": "Fingerprint ESP",
-          "camera": "Front door camera"
+          "camera": "Front door camera",
+          "lock": "Door lock",
+          "motion": "Motion sensor at the door"
         },
         "data_description": {
           "device_id": "The ESPHome device with the fingerprint reader. Portier looks there for the entities “Fingerabdruck” and “Door Fingerprint Last Finger ID” and the enroll and delete actions.",
-          "camera": "Optional. On access, unknown fingers and doorbell rings Portier stores a photo, locally in Home Assistant only."
+          "camera": "Optional. On access, unknown fingers and doorbell rings Portier stores a photo, locally in Home Assistant only.",
+          "lock": "Optional, for example a Nuki. Portier controls it in the panel (lock, unlock, unlatch) and logs every change.",
+          "motion": "Optional. When the lock opens by itself (auto-unlock), Portier takes the photo only once this sensor or the lock's door sensor triggers, for up to 3 minutes."
         }
       }
     },
     "error": {
       "keine_entitaeten": "This device lacks the entities “Fingerabdruck” (event) and “Door Fingerprint Last Finger ID”. Is the ESPHome configuration from the README flashed?",
       "keine_aktionen": "The ESPHome actions “enroll” and “delete” are missing. They must be defined in the device configuration.",
-      "kamera_fehlt": "This camera does not exist."
+      "kamera_fehlt": "This camera does not exist.",
+      "schloss_fehlt": "This lock does not exist.",
+      "bewegung_fehlt": "This sensor does not exist."
     },
     "abort": {
       "already_configured": "Portier is already configured.",
@@ -53,7 +63,8 @@
               "unbekannt": "Unknown finger",
               "abgelehnt": "Denied",
               "sperre": "Lockout",
-              "klingel": "Doorbell"
+              "klingel": "Doorbell",
+              "schloss": "Door lock"
             }
           }
         }
@@ -77,6 +88,12 @@
     },
     "esp_aktion_fehlt": {
       "message": "The ESPHome action “{aktion}” is missing on the fingerprint ESP."
+    },
+    "kein_schloss": {
+      "message": "No door lock is configured for Portier."
+    },
+    "schloss_ohne_oeffnen": {
+      "message": "This lock cannot unlatch."
     },
     "kein_tueroeffner": {
       "message": "The ESP has no switch “Eingangstüre Summer”."

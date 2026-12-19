@@ -20,7 +20,8 @@ Portier arbeitet mit einem selbstgebauten Fingerabdruck-Öffner: ESP32 mit Grow-
 | Anlernen | Finger auf der Hand antippen, auflegen, Fortschritt live im Panel; Portier sucht die freie ID selbst |
 | Sicherheit | Fingerabdruck an/aus, Fehlversuche bis zur Sperre, Sperre aufheben, Zustand des Sensors |
 | Fotos | Beim Klingeln immer, bei Zugang und unbekanntem Finger wählbar; nur lokal, nach 7–90 Tagen automatisch gelöscht |
-| Automationen | Event `event.portier_ereignis` mit Person und Finger, Sensoren „Zuletzt geöffnet von“ und „Zuletzt geöffnet“ |
+| Türschloss | Optional, etwa ein Nuki: Zustand, Türkontakt, Batterie; Verriegeln, Entriegeln und Falle ziehen im Panel; jede Änderung im Protokoll |
+| Automationen | Event `event.portier_ereignis` mit Person und Finger (beim Schloss `aktion`, `quelle`, `wer`), Sensoren „Zuletzt geöffnet von“ und „Zuletzt geöffnet“ |
 
 Die Entscheidung, ob die Tür aufgeht, trifft weiterhin der ESP. Fällt Home Assistant aus, öffnet der Finger trotzdem; Portier trägt dann nur nichts ins Protokoll ein.
 
@@ -32,6 +33,8 @@ Die Entscheidung, ob die Tür aufgeht, trifft weiterhin der ESP. Fällt Home Ass
 | ESPHome auf dem ESP | ab 2026.9 (verschlüsselte Updates), Konfiguration aus `esphome/portier-tuer.yaml` |
 | Sensor | Grow R503 (andere Grow-Sensoren mit ESPHome `fingerprint_grow` sollten gehen) |
 | Kamera | optional, jede Kamera-Entität in HA (z. B. eine HomeKit-Türklingel) |
+| Türschloss | optional, jede `lock`-Entität; „Öffnen“ (Falle ziehen) nur, wenn das Schloss es kann (Nuki-Integration und Nuki-MQTT ja, über Matter je nach Firmware) |
+| Bewegungsmelder | optional, jeder `binary_sensor` vor der Tür |
 
 ## ESPHome
 
@@ -63,11 +66,38 @@ Werte der Konfiguration:
 | Fehlversuche verfallen nach | 10 Minuten ohne neuen Fehlversuch |
 | Summer an | 2 Sekunden |
 
+## Türschloss (Nuki)
+
+Portier liest die `lock`-Entität des Schlosses und sucht am selben Gerät den Türkontakt (`binary_sensor`, Geräteklasse „Tür“) und die Batterie. Das Schloss selbst wird weiter von seiner eigenen Integration verbunden; Portier bedient es nur über Home Assistant.
+
+| Zustand des Schlosses | Eintrag im Protokoll | Foto | Nachricht (wenn gewählt) |
+|---|---|---|---|
+| `unlocked` | Entriegelt | ja, siehe unten | ja |
+| `open`, oder `opening` und danach `unlocked` | Tür geöffnet (Falle gezogen) | ja, siehe unten | ja |
+| `unlocked` direkt nach `open` | – (Rückfall nach dem Falle-Ziehen) | – | – |
+| `locked` | Verriegelt | nein | nein |
+| `jammed` | Schloss blockiert | nein | ja |
+
+| Wer | Woran Portier es erkennt |
+|---|---|
+| Benutzer in Home Assistant | Befehl aus Portier (bis 60 s bis zur Rückmeldung des Schlosses) oder Benutzer im Kontext der Änderung (Dashboard, App) |
+| Am Schloss | alles andere: Nuki-App, Auto-Unlock, Keypad, Drehknauf, Automationen. Meldet das Schloss `changed_by`, steht das dabei |
+
+**Foto beim Entriegeln** (Sicherheit → Kamera):
+
+| Einstellung | Wann das Foto entsteht |
+|---|---|
+| Wenn jemand da ist (Standard) | sofort, wenn Bewegungsmelder oder Türkontakt an sind oder in den letzten 60 s angesprochen haben; sonst beim ersten Ansprechen innerhalb von 3 Minuten, danach keins. Zwei Fotos (sofort und nach 2 s). Ohne Bewegungsmelder und Türkontakt: sofort |
+| Sofort | beim Entriegeln oder Öffnen |
+| Nie | kein Foto |
+
+Bei „Wenn jemand da ist“ kommt die Nachricht gleich beim Entriegeln, das Foto steht danach im Protokoll.
+
 ## Installation
 
 1. In HACS → Benutzerdefinierte Repositories → `https://github.com/hubelbubel/ha-portier`, Typ „Integration“. Für Vorabversionen „Beta-Versionen anzeigen“ einschalten.
 2. Portier installieren, Home Assistant neu starten.
-3. Einstellungen → Geräte & Dienste → Integration hinzufügen → Portier. Fingerabdruck-ESP wählen und, falls vorhanden, die Kamera.
+3. Einstellungen → Geräte & Dienste → Integration hinzufügen → Portier. Fingerabdruck-ESP wählen und, falls vorhanden, Kamera, Türschloss und Bewegungsmelder.
 4. In der Seitenleiste erscheint „Portier“.
 
 **Schon angelernte Finger:** Portier weiß anfangs nicht, wem welche ID gehört. Sobald ein Finger einmal erkannt wird, steht er unter „Personen“ als „Finger 3 – ohne Namen“ und lässt sich dort zuordnen.
@@ -103,4 +133,4 @@ Das Panel (`custom_components/portier/frontend/`) braucht keinen Build-Schritt. 
 
 ## Stand
 
-Version 0.2.1.
+Version 0.3.0.

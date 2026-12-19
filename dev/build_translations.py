@@ -31,14 +31,28 @@ FELDER: dict[str, dict[str, T]] = {
             "Optional. On access, unknown fingers and doorbell rings Portier stores a photo, locally in Home Assistant only.",
         ),
     },
+    "lock": {
+        "data": ("Türschloss", "Door lock"),
+        "help": (
+            "Optional, etwa ein Nuki. Portier bedient es im Panel (verriegeln, entriegeln, Falle ziehen) und trägt jede Änderung ins Protokoll ein.",
+            "Optional, for example a Nuki. Portier controls it in the panel (lock, unlock, unlatch) and logs every change.",
+        ),
+    },
+    "motion": {
+        "data": ("Bewegungsmelder vor der Tür", "Motion sensor at the door"),
+        "help": (
+            "Optional. Öffnet das Schloss von selbst (Auto-Unlock), macht Portier das Foto erst, wenn hier oder am Türkontakt des Schlosses etwas passiert, höchstens 3 Minuten lang.",
+            "Optional. When the lock opens by itself (auto-unlock), Portier takes the photo only once this sensor or the lock's door sensor triggers, for up to 3 minutes.",
+        ),
+    },
 }
 CONFIG: dict[str, Any] = {
     "step": {
         "user": {
             "title": ("Portier einrichten", "Set up Portier"),
             "description": (
-                "Wähle den ESP mit dem Fingerabdrucksensor und, falls vorhanden, die Kamera an der Tür.",
-                "Choose the ESP with the fingerprint reader and, if available, the door camera.",
+                "Wähle den ESP mit dem Fingerabdrucksensor und, falls vorhanden, Kamera, Türschloss und Bewegungsmelder an der Tür.",
+                "Choose the ESP with the fingerprint reader and, if available, the door camera, lock and motion sensor.",
             ),
         },
         "reconfigure": {"title": ("Portier ändern", "Change Portier")},
@@ -53,6 +67,8 @@ CONFIG: dict[str, Any] = {
             "The ESPHome actions “enroll” and “delete” are missing. They must be defined in the device configuration.",
         ),
         "kamera_fehlt": ("Diese Kamera gibt es nicht.", "This camera does not exist."),
+        "schloss_fehlt": ("Dieses Schloss gibt es nicht.", "This lock does not exist."),
+        "bewegung_fehlt": ("Diesen Sensor gibt es nicht.", "This sensor does not exist."),
     },
     "abort": {
         "already_configured": ("Portier ist schon eingerichtet.", "Portier is already configured."),
@@ -79,6 +95,7 @@ EVENT_TYPEN: dict[str, T] = {
     "abgelehnt": ("Abgelehnt", "Denied"),
     "sperre": ("Sperre", "Lockout"),
     "klingel": ("Klingel", "Doorbell"),
+    "schloss": ("Türschloss", "Door lock"),
 }
 EXCEPTIONS: dict[str, T] = {
     "esp_fehlt": (
@@ -88,6 +105,14 @@ EXCEPTIONS: dict[str, T] = {
     "esp_aktion_fehlt": (
         "Die ESPHome-Aktion „{aktion}“ fehlt am Fingerabdruck-ESP.",
         "The ESPHome action “{aktion}” is missing on the fingerprint ESP.",
+    ),
+    "kein_schloss": (
+        "Für Portier ist kein Türschloss eingerichtet.",
+        "No door lock is configured for Portier.",
+    ),
+    "schloss_ohne_oeffnen": (
+        "Dieses Schloss kann die Falle nicht ziehen.",
+        "This lock cannot unlatch.",
     ),
     "kein_tueroeffner": (
         "Am ESP gibt es keinen Schalter „Eingangstüre Summer“.",

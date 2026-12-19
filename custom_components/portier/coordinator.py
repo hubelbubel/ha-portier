@@ -40,11 +40,15 @@ from .const import (
     DOMAIN,
     KAPAZITAET_STANDARD,
     PANEL_URL,
+    SCHLOSS_BEWEGUNG_VORHER,
+    SCHLOSS_SERIE,
+    SCHLOSS_WARTEN,
     SIGNAL_AKTUALISIERT,
     SPEICHERN_VERZOEGERUNG,
     STORE_VERSION,
 )
 from .esp import EspGeraet
+from .schloss import zubehoer
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -58,6 +62,16 @@ KLINGEL_SERIE = (0, 2, 5)  # Sekunden nach dem Klingeln, zu denen ein Foto entst
 SUMMER_PRUEFEN = 3  # Sekunden: so lange auf ein Finger-Ereignis warten, bevor „über HA“ zählt
 AKTION_OEFFNEN = "PORTIER_OEFFNEN_"
 OEFFNEN_GUELTIG = timedelta(minutes=10)  # so lange öffnet der Knopf in der Benachrichtigung
+LOCK_OPEN = 1  # LockEntityFeature.OPEN: das Schloss kann die Falle ziehen
+
+# Befehle an das Schloss: Name im Panel -> (Aktion von `lock`, Aktion im Protokoll)
+SCHLOSS_BEFEHLE: dict[str, tuple[str, str]] = {
+    "verriegeln": ("lock", g.VERRIEGELT),
+    "entriegeln": ("unlock", g.ENTRIEGELT),
+    "oeffnen": ("open", g.GEOEFFNET),
+}
+# Zustand der nachgebauten Tür in der Demo je Befehl
+DEMO_ZUSTAND = {"verriegeln": "locked", "entriegeln": "unlocked", "oeffnen": "open"}
 
 
 @dataclass
@@ -83,10 +97,20 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         entry: PortierConfigEntry,
         esp: EspGeraet | None,
         kamera: str | None,
+        *,
+        schloss: str | None = None,
+        bewegung: str | None = None,
     ) -> None:
         super().__init__(hass, _LOGGER, config_entry=entry, name=DOMAIN)
         self.esp = esp
         self.kamera = kamera
+        self.schloss = schloss
+        self.bewegung = bewegung
+        self.schloss_zubehoer: dict[str, str] = zubehoer(hass, schloss) if schloss else {}
+        self.schloss_verfolger = g.SchlossVerfolger()
+        self.demo_schloss: str | None = "locked" if esp is None and schloss is None else None
+        self._regung_zuletzt: datetime | None = None
+        self._regung_warten: list[asyncio.Event] = []
         self.verzeichnis = g.Verzeichnis()
         self.anlernen: Anlernen | None = None
         self.letztes: g.Ereignis | None = None
@@ -148,6 +172,18 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
                 self._abmelden.append(
                     async_track_state_change_event(self.hass, ents["tueroeffner"], self._bei_summer)
                 )
+        if self.schloss:
+            zustand = self.hass.states.get(self.schloss)
+            self.schloss_verfolger.start(zustand.state if zustand else None)
+            self._abmelden.append(
+                async_track_state_change_event(self.hass, self.schloss, self._bei_schloss)
+            )
+        elif self.demo_schloss:
+            self.schloss_verfolger.start(self.demo_schloss)
+        if self.ausloeser:
+            self._abmelden.append(
+                async_track_state_change_event(self.hass, self.ausloeser, self._bei_regung)
+            )
         self._abmelden.append(
             self.hass.bus.async_listen("mobile_app_notification_action", self._bei_aktion)
         )
@@ -156,6 +192,8 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         )
 
     async def async_beenden(self) -> None:
+        for warten in self._regung_warten:
+            warten.set()
         for abmelden in self._abmelden:
             abmelden()
         self._abmelden.clear()
@@ -181,6 +219,11 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
     @property
     def kapazitaet(self) -> int:
         return self._zahl("kapazitaet") or KAPAZITAET_STANDARD
+
+    @property
+    def ausloeser(self) -> list[str]:
+        """Entitäten, die zeigen, dass jemand an der Tür ist: Bewegungsmelder, Türkontakt."""
+        return [e for e in (self.bewegung, self.schloss_zubehoer.get("tuer")) if e]
 
     def _speichern(self) -> None:
         self._store.async_delay_save(self.verzeichnis.als_dict, SPEICHERN_VERZOEGERUNG)
@@ -237,9 +280,10 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         *,
         quelle: str | None = None,
         wer: str | None = None,
+        aktion: str | None = None,
     ) -> g.Ereignis:
         eintrag = self.verzeichnis.ereignis(
-            art, dt_util.now(), finger_id, konfidenz, quelle=quelle, wer=wer
+            art, dt_util.now(), finger_id, konfidenz, quelle=quelle, wer=wer, aktion=aktion
         )
         self.letztes = eintrag
         self.config_entry.async_create_task(
@@ -253,6 +297,9 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
     async def _fotos_und_nachricht(self, eintrag: g.Ereignis) -> None:
         """Fotos aufnehmen (beim Klingeln eine Serie), nach dem ersten benachrichtigen."""
         einst = self.verzeichnis.einstellungen
+        if eintrag.art == g.SCHLOSS:
+            await self._schloss_fotos(eintrag)
+            return
         fotografieren = self.kamera and (
             eintrag.art == g.KLINGEL or (eintrag.art in einst.fotos_bei and eintrag.quelle is None)
         )
@@ -269,6 +316,58 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
                 await self._benachrichtigen(eintrag)
             if not ok:
                 break
+
+    async def _serie(self, eintrag: g.Ereignis, serie: tuple[int, ...], melden: bool) -> None:
+        vorher = 0
+        for nummer, sekunden in enumerate(serie):
+            await asyncio.sleep(sekunden - vorher)
+            vorher = sekunden
+            ok = await self._foto(eintrag, nummer)
+            if nummer == 0 and melden:
+                await self._benachrichtigen(eintrag)
+            if not ok:
+                break
+
+    def _jemand_da(self) -> bool:
+        if any(
+            (z := self.hass.states.get(e)) is not None and z.state == "on" for e in self.ausloeser
+        ):
+            return True
+        grenze = dt_util.now() - timedelta(seconds=SCHLOSS_BEWEGUNG_VORHER)
+        return self._regung_zuletzt is not None and self._regung_zuletzt >= grenze
+
+    async def _schloss_fotos(self, eintrag: g.Ereignis) -> None:
+        """Foto, wenn das Schloss öffnet. Mit Auto-Unlock steht die Person oft noch nicht vor
+        der Tür; deshalb wartet Portier auf Bewegungsmelder oder Türkontakt."""
+        modus = self.verzeichnis.einstellungen.schloss_foto
+        if not self.kamera or eintrag.aktion not in g.OEFFNENDE_AKTIONEN or modus == "aus":
+            await self._benachrichtigen(eintrag)
+            return
+        if modus == "sofort" or not self.ausloeser or self._jemand_da():
+            await self._serie(eintrag, SCHLOSS_SERIE, melden=True)
+            return
+        await self._benachrichtigen(eintrag)
+        warten = asyncio.Event()
+        self._regung_warten.append(warten)
+        try:
+            async with asyncio.timeout(SCHLOSS_WARTEN):
+                await warten.wait()
+        except TimeoutError:
+            _LOGGER.debug("Schloss offen, aber niemand vor der Tür: kein Foto")
+            return
+        finally:
+            self._regung_warten.remove(warten)
+        if self._abmelden:  # nicht beim Entladen
+            await self._serie(eintrag, SCHLOSS_SERIE, melden=False)
+
+    @callback
+    def _bei_regung(self, event: Event[EventStateChangedData]) -> None:
+        neu, alt = event.data["new_state"], event.data["old_state"]
+        if neu is None or neu.state != "on" or (alt is not None and alt.state == "on"):
+            return
+        self._regung_zuletzt = dt_util.now()
+        for warten in self._regung_warten:
+            warten.set()
 
     async def _foto(self, eintrag: g.Ereignis, nummer: int) -> bool:
         assert self.kamera is not None
@@ -310,12 +409,27 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             g.SPERRE: ("Fingerabdruck gesperrt", "Zu viele Fehlversuche an der Haustür"),
             g.ABGELEHNT: (f"{name} wurde nicht eingelassen", "Fingerabdruck ist gesperrt oder aus"),
             g.ZUGANG: (f"{name} ist da", f"Haustür geöffnet · {uhr}"),
+            g.SCHLOSS: self._schloss_text(eintrag, uhr),
         }[eintrag.art]
+
+    @staticmethod
+    def _schloss_text(eintrag: g.Ereignis, uhr: str) -> tuple[str, str]:
+        titel = {
+            g.ENTRIEGELT: "Haustür entriegelt",
+            g.GEOEFFNET: "Haustür geöffnet",
+            g.VERRIEGELT: "Haustür verriegelt",
+            g.BLOCKIERT: "Schloss blockiert",
+        }.get(eintrag.aktion or "", "Schloss")
+        if eintrag.quelle == g.QUELLE_HA:
+            return titel, f"Von {eintrag.wer or 'Home Assistant'} · {uhr}"
+        return titel, f"{eintrag.wer or 'Am Schloss'} · {uhr}"
 
     async def _benachrichtigen(self, eintrag: g.Ereignis) -> None:
         einst = self.verzeichnis.einstellungen
         if eintrag.art not in einst.benachrichtigen_bei or not einst.benachrichtigen:
             return
+        if eintrag.art == g.SCHLOSS and eintrag.aktion == g.VERRIEGELT:
+            return  # Verriegeln ist der Normalfall, dazu keine Nachricht
         titel, text = self._text(eintrag)
         # Klingeln öffnet die Klingel-Ansicht mit dem Ereignis, alles andere das Protokoll
         ansicht = "klingel" if eintrag.art == g.KLINGEL else "protokoll"
@@ -386,6 +500,66 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         if self._summer_pruefung:
             self._summer_pruefung()
         self._summer_pruefung = async_call_later(self.hass, SUMMER_PRUEFEN, pruefen)
+
+    # --- Türschloss -----------------------------------------------------------------
+
+    async def _bei_schloss(self, event: Event[EventStateChangedData]) -> None:
+        neu = event.data["new_state"]
+        if neu is None:
+            return
+        # Erst den Zustand einordnen (Reihenfolge der Änderungen), dann den Namen suchen
+        user_id = neu.context.user_id
+        aenderung = self.schloss_verfolger.zustand(
+            neu.state, dt_util.now(), user_id, neu.attributes.get("changed_by")
+        )
+        if aenderung is None:
+            return
+        if aenderung.quelle == g.QUELLE_HA and aenderung.wer == user_id and user_id:
+            user = await self.hass.auth.async_get_user(user_id)
+            aenderung.wer = user.name if user else None
+        self.ereignis_eintragen(
+            g.SCHLOSS, quelle=aenderung.quelle, wer=aenderung.wer, aktion=aenderung.aktion
+        )
+
+    def schloss_kann_oeffnen(self) -> bool:
+        if self.demo_schloss:
+            return True
+        zustand = self.hass.states.get(self.schloss) if self.schloss else None
+        return bool(zustand and int(zustand.attributes.get("supported_features", 0)) & LOCK_OPEN)
+
+    async def schloss_befehl(self, befehl: str, context: Context | None = None) -> None:
+        """Verriegeln, entriegeln oder die Falle ziehen; im Protokoll mit dem Benutzer."""
+        dienst, aktion = SCHLOSS_BEFEHLE[befehl]
+        wer = None
+        if context and context.user_id:
+            user = await self.hass.auth.async_get_user(context.user_id)
+            wer = user.name if user else None
+        if self.demo_schloss:
+            self.schloss_verfolger.befohlen(aktion, wer or "Demo", dt_util.now())
+            self.demo_schloss = DEMO_ZUSTAND[befehl]
+            if aenderung := self.schloss_verfolger.zustand(self.demo_schloss, dt_util.now()):
+                self.ereignis_eintragen(
+                    g.SCHLOSS, quelle=aenderung.quelle, wer=aenderung.wer, aktion=aenderung.aktion
+                )
+            if befehl == "oeffnen":
+                self.demo_schloss = "unlocked"
+                self.schloss_verfolger.zustand(self.demo_schloss, dt_util.now())
+            self.geaendert()
+            return
+        if not self.schloss:
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="kein_schloss")
+        if befehl == "oeffnen" and not self.schloss_kann_oeffnen():
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="schloss_ohne_oeffnen"
+            )
+        self.schloss_verfolger.befohlen(aktion, wer, dt_util.now())
+        try:
+            await self.hass.services.async_call(
+                "lock", dienst, {"entity_id": self.schloss}, blocking=True, context=context
+            )
+        except HomeAssistantError:
+            self.schloss_verfolger.befehl = None
+            raise
 
     # --- Anlernen -------------------------------------------------------------------
 
@@ -524,6 +698,18 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
 
     # --- Für Panel und Diagnose -----------------------------------------------------
 
+    def _schloss_stand(self) -> dict[str, Any] | None:
+        if not self.schloss and not self.demo_schloss:
+            return None
+        return {
+            "entitaet": self.schloss,
+            "tuer": self.schloss_zubehoer.get("tuer"),
+            "batterie": self.schloss_zubehoer.get("batterie"),
+            "bewegung": self.bewegung,
+            "kann_oeffnen": self.schloss_kann_oeffnen(),
+            "demo_zustand": self.demo_schloss,
+        }
+
     def stand(self) -> dict[str, Any]:
         v = self.verzeichnis
         jetzt = dt_util.now()
@@ -533,6 +719,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             "geraet": self.esp.name if self.esp else None,
             "entitaeten": self.esp.entitaeten if self.esp else {},
             "kamera": self.kamera,
+            "schloss": self._schloss_stand(),
             "notify_dienste": self.notify_dienste(),
             "kapazitaet": self.kapazitaet,
             "finger": list(g.FINGER),

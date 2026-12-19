@@ -85,6 +85,7 @@ export function filtern(ereignisse, filter) {
   if (filter === "zugang") return ereignisse.filter((e) => e.art === "zugang");
   if (filter === "unbekannt") return ereignisse.filter((e) => ["unbekannt", "abgelehnt", "sperre"].includes(e.art));
   if (filter === "klingel") return ereignisse.filter((e) => e.art === "klingel");
+  if (filter === "schloss") return ereignisse.filter((e) => e.art === "schloss");
   return ereignisse;
 }
 
@@ -114,15 +115,54 @@ export function bandProzent(iso, von = 6, bis = 22) {
 
 function oeffnerName(e) {
   if (e.quelle === "ha") return e.wer || "Home Assistant";
+  if (e.art === "schloss") return e.wer || "Schloss";
   return e.person || `Finger ${e.finger_id}`;
+}
+
+// Öffnet das Ereignis die Tür? Zugang per Finger oder Summer, Schloss entriegelt oder geöffnet.
+export function oeffnet(e) {
+  return e.art === "zugang" || (e.art === "schloss" && ["entriegelt", "geoeffnet"].includes(e.aktion));
 }
 
 // Wurde nach dem Klingeln innerhalb von 5 Minuten geöffnet? Gibt den Zugang zurück.
 export function geoeffnetNach(klingel, ereignisse) {
   return ereignisse.find(
-    (x) => x.art === "zugang" && new Date(x.zeit) > new Date(klingel.zeit) &&
+    (x) => oeffnet(x) && new Date(x.zeit) > new Date(klingel.zeit) &&
       new Date(x.zeit) - new Date(klingel.zeit) < ZUSAMMEN_MS,
   ) || null;
+}
+
+const SCHLOSS_TITEL = {
+  entriegelt: "Entriegelt", geoeffnet: "Tür geöffnet", verriegelt: "Verriegelt", blockiert: "Schloss blockiert",
+};
+const SCHLOSS_VERB = {
+  entriegelt: "entriegelt", geoeffnet: "Falle gezogen", verriegelt: "verriegelt", blockiert: "blockiert",
+};
+
+// Protokolleintrag des Türschlosses (Nuki). Am Schloss heißt: Nuki-App, Auto-Unlock, Keypad
+// oder Drehknauf – das Schloss sagt Home Assistant meist nicht, was davon.
+function schlossBeschreibung(e) {
+  const verb = SCHLOSS_VERB[e.aktion] || e.aktion;
+  const ton = e.aktion === "blockiert" ? "warn" : e.aktion === "verriegelt" ? "neutral" : "gut";
+  if (e.aktion === "blockiert") return { titel: SCHLOSS_TITEL.blockiert, unter: "Schloss klemmt, bitte nachsehen", ton };
+  if (e.quelle === "ha") return { titel: e.wer || "Home Assistant", unter: `Schloss über Home Assistant ${verb}`, ton };
+  const foto = e.bild ? " · mit Foto" : "";
+  return { titel: SCHLOSS_TITEL[e.aktion] || "Schloss", unter: `${e.wer ? `${e.wer} · ` : ""}Am Schloss ${verb}${foto}`, ton };
+}
+
+// Zustand der Entität `lock` für die Schloss-Karte; `tuer` ist der Türkontakt ("on" = offen)
+export function schlossZustand(zustand, tuer) {
+  const tuerText = tuer === "on" ? "Tür offen" : tuer === "off" ? "Tür zu" : null;
+  const z = {
+    locked: { titel: "Verriegelt", ton: "ok", bild: "zu" },
+    unlocked: { titel: "Entriegelt", ton: "warn", bild: "auf" },
+    open: { titel: "Falle gezogen", ton: "warn", bild: "auf" },
+    opening: { titel: "Öffnet …", ton: "warn", bild: "auf" },
+    unlocking: { titel: "Entriegelt …", ton: "warn", bild: "auf" },
+    locking: { titel: "Verriegelt …", ton: "ok", bild: "zu" },
+    jammed: { titel: "Blockiert", ton: "fehler", bild: "zu" },
+  }[zustand] || { titel: "Nicht erreichbar", ton: "fehler", bild: "zu" };
+  return { ...z, tuer: tuerText, erreichbar: zustand in { locked: 1, unlocked: 1, open: 1, opening: 1, unlocking: 1, locking: 1, jammed: 1 } };
 }
 
 export function klingelZahlen(ereignisse, jetzt = new Date()) {
@@ -165,11 +205,15 @@ export function beschreibung(e, ereignisse = []) {
     }
     case "sperre":
       return { titel: "Sensor gesperrt", unter: "Zu viele Fehlversuche", ton: "warn" };
+    case "schloss":
+      return schlossBeschreibung(e);
     case "klingel": {
       const danach = geoeffnetNach(e, ereignisse);
       return {
         titel: "Es hat geklingelt",
-        unter: danach ? `Geöffnet von ${oeffnerName(danach)}` : "Nicht geöffnet",
+        unter: !danach ? "Nicht geöffnet"
+          : danach.art === "schloss" && danach.quelle !== "ha" && !danach.wer ? "Am Schloss geöffnet"
+          : `Geöffnet von ${oeffnerName(danach)}`,
         ton: "neutral",
       };
     }

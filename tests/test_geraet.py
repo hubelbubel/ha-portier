@@ -172,3 +172,37 @@ def test_tuer_nachpruefen_wenn_das_schloss_spaet_meldet() -> None:
     )
     assert v.tuer_nachpruefen(t, JETZT + timedelta(seconds=10))
     assert (t.bewertung, t.bezug) == (g.TUER_OK, s.id)
+
+
+def test_zuordnen_traegt_fruehere_eintraege_nach() -> None:
+    v = g.Verzeichnis()
+    alt = v.ereignis(g.ZUGANG, JETZT, finger_id=5)
+    neu = v.ereignis(g.ZUGANG, JETZT + timedelta(hours=1), finger_id=5)
+    sam = v.person_speichern("Sam")
+    v.finger_zuordnen(5, sam.id, "rechts_zeige")
+    assert (alt.person_id, alt.finger) == (sam.id, "rechts_zeige")
+    assert neu.person_id == sam.id
+
+
+def test_nachtragen_nicht_ueber_frueheren_besitzer_hinaus() -> None:
+    v = g.Verzeichnis()
+    alex = v.person_speichern("Alex")
+    v.finger_zuordnen(5, alex.id, "links_daumen")
+    von_alex = v.ereignis(g.ZUGANG, JETZT, finger_id=5)
+    v.finger_entfernen(5)
+    unbekannt = v.ereignis(g.ZUGANG, JETZT + timedelta(days=1), finger_id=5)
+    sam = v.person_speichern("Sam")
+    v.finger_zuordnen(5, sam.id, "rechts_zeige")
+    assert unbekannt.person_id == sam.id
+    assert von_alex.person_id == alex.id
+
+
+def test_alte_daten_werden_beim_laden_nachgetragen() -> None:
+    v = g.Verzeichnis()
+    e = v.ereignis(g.ZUGANG, JETZT, finger_id=5)
+    sam = v.person_speichern("Sam")
+    sam.finger["rechts_zeige"] = 5  # so stand es in 0.4.0 gespeichert
+    neu = g.Verzeichnis.aus_dict(v.als_dict())
+    assert neu.alle_nachtragen() == 1
+    assert neu.ereignisse[0].person_id == sam.id
+    assert e.person_id is None

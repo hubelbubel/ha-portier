@@ -203,6 +203,32 @@ class Verzeichnis:
                     del andere.finger[name]
         person.finger[finger] = finger_id
         self.gesehen.add(finger_id)
+        self._nachtragen(finger_id, person.id, finger)
+
+    def _nachtragen(self, finger_id: int, person_id: str, finger: str) -> int:
+        """Frühere Einträge dieser ID ohne Person bekommen die Person rückwirkend.
+
+        Rückwärts nur bis zum ersten Eintrag, der schon einer Person gehört: Davor hatte die
+        ID womöglich jemand anderes (gelöscht und neu vergeben).
+        """
+        anzahl = 0
+        for e in self.ereignisse:
+            if e.finger_id != finger_id or e.art not in (ZUGANG, ABGELEHNT):
+                continue
+            if e.person_id is not None:
+                if e.person_id != person_id:
+                    break
+                continue
+            e.person_id, e.finger = person_id, finger
+            anzahl += 1
+        return anzahl
+
+    def alle_nachtragen(self) -> int:
+        """Für Daten aus älteren Versionen, die beim Zuordnen noch nicht nachgetragen haben."""
+        return sum(
+            self._nachtragen(fid, person.id, name)
+            for fid, (person, name) in self.zugeordnet().items()
+        )
 
     def finger_entfernen(self, finger_id: int) -> None:
         for person in self.personen.values():

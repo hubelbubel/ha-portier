@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.4.1 – 19.12.2026
+
+- Wird ein Finger einer Person zugeordnet, zeigt das Protokoll auch die früheren Zugänge mit diesem Finger mit Namen statt „Finger 5“. Schon zugeordnete Finger werden beim Start nachgetragen.
+
 ## 0.4.0 – 19.12.2026
 
 - Türkontakt: Bei „Neu konfigurieren“ einen Fenster- oder Türkontakt an der Haustür wählen (ohne Angabe nimmt Portier den Türsensor des Schlosses). Jedes Öffnen steht im Protokoll, mit der Dauer, wie lange die Tür offen war. Neuer Filter „Tür“.

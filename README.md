@@ -114,7 +114,7 @@ Ohne Türschloss gibt es keinen Alarm, denn Portier kann dann „von innen“ un
 3. Einstellungen → Geräte & Dienste → Integration hinzufügen → Portier. Fingerabdruck-ESP wählen und, falls vorhanden, Kamera, Türschloss, Bewegungsmelder und Türkontakt.
 4. In der Seitenleiste erscheint „Portier“.
 
-**Schon angelernte Finger:** Portier weiß anfangs nicht, wem welche ID gehört. Sobald ein Finger einmal erkannt wird, steht er unter „Personen“ als „Finger 3 – ohne Namen“ und lässt sich dort zuordnen.
+**Schon angelernte Finger:** Portier weiß anfangs nicht, wem welche ID gehört. Sobald ein Finger einmal erkannt wird, steht er unter „Personen“ als „Finger 3 – ohne Namen“ und lässt sich dort zuordnen. Frühere Einträge mit dieser ID bekommen den Namen dann rückwirkend.
 
 **Entfernen:** Integration in Geräte & Dienste löschen. Fotos liegen unter `config/portier/` und können danach gelöscht werden. Die Finger im Sensor bleiben erhalten.
 
@@ -147,4 +147,4 @@ Das Panel (`custom_components/portier/frontend/`) braucht keinen Build-Schritt. 
 
 ## Stand
 
-Version 0.4.0.
+Version 0.4.1.

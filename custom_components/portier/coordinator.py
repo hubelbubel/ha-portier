@@ -149,6 +149,8 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         daten = await self._store.async_load()
         if daten is not None:
             self.verzeichnis = g.Verzeichnis.aus_dict(daten)
+            if self.verzeichnis.alle_nachtragen():
+                self._speichern()
         elif self.demo:
             self.verzeichnis = g.demo(dt_util.now())
         else:

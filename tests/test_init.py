@@ -289,3 +289,23 @@ async def test_oeffnen_ueber_ha_im_protokoll(
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
     assert [(x.art, x.quelle) for x in v.ereignisse[:2]] == [("zugang", None), ("zugang", "ha")]
+
+
+async def test_zuordnung_loesen_ohne_loeschen_am_esp(
+    hass: HomeAssistant, loaded: MockConfigEntry, esp: Esp, hass_ws_client
+) -> None:
+    p = portier(loaded)
+    sam = p.verzeichnis.person_speichern("Sam")
+    p.verzeichnis.finger_zuordnen(5, sam.id, "rechts_zeige")
+    ws = await hass_ws_client(hass)
+    await ws.send_json_auto_id({"type": "portier/finger/loesen", "finger_id": 5})
+    assert (await ws.receive_json())["success"]
+    assert esp.aufrufe["delete"] == []
+    assert p.stand()["ohne_namen"] == [5]
+    # Danach jemand anderem zuordnen
+    alex = p.verzeichnis.person_speichern("Alex")
+    await ws.send_json_auto_id(
+        {"type": "portier/finger/zuordnen", "finger_id": 5, "person_id": alex.id, "finger": "links_daumen"}
+    )
+    assert (await ws.receive_json())["success"]
+    assert alex.finger == {"links_daumen": 5}

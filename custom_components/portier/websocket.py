@@ -170,6 +170,23 @@ async def ws_finger_zuordnen(
 
 
 @websocket_api.websocket_command(
+    {probatio.Required("type"): "portier/finger/loesen", probatio.Required("finger_id"): int}
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+@_mit_portier
+async def ws_finger_loesen(
+    hass: HomeAssistant,
+    conn: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    p: PortierCoordinator,
+) -> None:
+    p.verzeichnis.finger_loesen(msg["finger_id"])
+    p.geaendert()
+    conn.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
     {probatio.Required("type"): "portier/finger/loeschen", probatio.Required("finger_id"): int}
 )
 @websocket_api.require_admin
@@ -280,6 +297,7 @@ def async_register(hass: HomeAssistant) -> None:
         ws_person_speichern,
         ws_person_loeschen,
         ws_finger_zuordnen,
+        ws_finger_loesen,
         ws_finger_loeschen,
         ws_anlernen_start,
         ws_anlernen_abbrechen,

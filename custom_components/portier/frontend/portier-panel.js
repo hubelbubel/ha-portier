@@ -265,20 +265,14 @@ class PortierPanel extends HTMLElement {
     this._menue.hass = this._hass;
     this._menue.narrow = this._narrow;
     this.shadowRoot.querySelector(".menue").appendChild(this._menue);
-    this.shadowRoot.addEventListener("click", (e) => this._klick(e));
-    this.shadowRoot.addEventListener("keydown", (e) => {
-      if ((e.key === "Enter" || e.key === " ") && e.target.closest?.("[data-aktion][role=button]")) {
-        e.preventDefault();
-        this._klick(e);
-      }
-    });
-    this.shadowRoot.addEventListener("change", (e) => this._aenderung(e));
+    // Home Assistant hängt das Panel beim Wechsel der Seite ab und wieder an; dann läuft
+    // _starten erneut. Die Hörer am shadowRoot bleiben dabei bestehen und dürfen nur einmal
+    // angemeldet werden, sonst kommt jede Rückfrage doppelt und jede Person entsteht zweimal.
+    if (!this._hoererDa) this._hoererAnmelden();
     this._hoehe = () => this._hoeheAnpassen();
     window.addEventListener("resize", this._hoehe);
     window.visualViewport?.addEventListener("resize", this._hoehe);
     requestAnimationFrame(this._hoehe);
-    const halten = (e) => this._halten(e);
-    for (const t of ["pointerdown", "pointerup", "pointerleave", "pointercancel"]) this.shadowRoot.addEventListener(t, halten);
     try {
       this._abo = await this._hass.connection.subscribeMessage(() => this._laden(), { type: "portier/abonnieren" });
     } catch (err) {
@@ -291,6 +285,20 @@ class PortierPanel extends HTMLElement {
     window.addEventListener("location-changed", this._adresse);
     window.addEventListener("popstate", this._adresse);
     this._direktlink();
+  }
+
+  _hoererAnmelden() {
+    this._hoererDa = true;
+    this.shadowRoot.addEventListener("click", (e) => this._klick(e));
+    this.shadowRoot.addEventListener("keydown", (e) => {
+      if ((e.key === "Enter" || e.key === " ") && e.target.closest?.("[data-aktion][role=button]")) {
+        e.preventDefault();
+        this._klick(e);
+      }
+    });
+    this.shadowRoot.addEventListener("change", (e) => this._aenderung(e));
+    const halten = (e) => this._halten(e);
+    for (const t of ["pointerdown", "pointerup", "pointerleave", "pointercancel"]) this.shadowRoot.addEventListener(t, halten);
   }
 
   // Direktlinks, etwa aus Benachrichtigungen: ?ansicht=klingel&ereignis=<id>.
@@ -365,6 +373,7 @@ class PortierPanel extends HTMLElement {
       nicht_eingerichtet: "Portier ist nicht eingerichtet.",
       sensor_voll: "Im Sensor ist kein Platz mehr frei.",
       finger_belegt: "Dieser Finger ist bei der Person schon angelernt.",
+      finger_unbekannt: "Dieser Finger gehört keiner Person mehr.",
       name_fehlt: "Bitte einen Namen eingeben.",
       unauthorized: "Dafür sind Administratorrechte nötig.",
     };
@@ -717,7 +726,9 @@ class PortierPanel extends HTMLElement {
     if (auswahl && this._admin) {
       html += `<section class="karte abschnitt"><h3>${esc(grossAnfang(FINGER_NAMEN[auswahl]))}</h3>
         <p class="leise" style="margin:4px 0 12px;font-size:13px">${angelernt ? `Im Sensor als ID ${p.finger[auswahl]}.` : "Noch nicht angelernt."}</p>
-        ${angelernt ? `<button class="knopf gefahr" data-aktion="finger-entfernen" data-wert="${p.finger[auswahl]}">Finger entfernen</button>`
+        ${angelernt ? `<button class="knopf" data-aktion="finger-loesen" data-wert="${p.finger[auswahl]}">Nur Zuordnung lösen</button>
+          <p class="leise" style="font-size:12px;margin:6px 2px 12px;line-height:1.4">Der Finger bleibt im Sensor und öffnet weiter. Er steht danach unter Personen als „ohne Namen“ und lässt sich jemand anderem zuordnen.</p>
+          <button class="knopf gefahr" data-aktion="finger-entfernen" data-wert="${p.finger[auswahl]}">Aus dem Sensor löschen</button>`
           : `<button class="knopf haupt" data-aktion="anlernen" ${this._stand.demo ? "disabled" : ""}>${icon("plus", 18)}Jetzt anlernen</button>${this._stand.demo ? '<p class="leise" style="font-size:12px;margin:8px 0 0">In der Demo ohne ESP nicht möglich.</p>' : ""}`}</section>`;
     }
     return html + "</div>";
@@ -837,12 +848,16 @@ class PortierPanel extends HTMLElement {
       case "zuordnen-speichern":
         await this._ws({ type: "portier/finger/zuordnen", finger_id: s.id, person_id: s.person || this._stand.personen[0].id, finger: s.finger });
         this._oeffnen(null); this._melden("Zugeordnet."); break;
+      case "finger-loesen":
+        if (!confirm("Zuordnung lösen? Der Finger bleibt im Sensor und öffnet die Tür weiter.")) return;
+        await this._ws({ type: "portier/finger/loesen", finger_id: Number(wert) });
+        this._oeffnen({ ...s, finger: null }); this._melden("Zuordnung gelöst."); break;
       case "finger-entfernen":
         if (!confirm("Diesen Finger aus dem Sensor löschen? Er öffnet die Tür danach nicht mehr.")) return;
         await this._ws({ type: "portier/finger/loeschen", finger_id: Number(wert) });
         this._oeffnen(s?.typ === "person" ? { ...s, finger: null } : null); this._melden("Finger gelöscht."); break;
       case "person-loeschen":
-        if (!confirm("Person löschen? Ihre Finger werden auch aus dem Sensor gelöscht.")) return;
+        if (!confirm("Person löschen? Ihre Finger werden auch aus dem Sensor gelöscht. Sollen sie weiter öffnen, vorher die Zuordnung der Finger lösen.")) return;
         await this._ws({ type: "portier/person/loeschen", person_id: wert });
         this._oeffnen(null); break;
       case "anlernen":

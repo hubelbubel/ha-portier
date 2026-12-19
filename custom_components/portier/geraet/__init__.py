@@ -230,6 +230,17 @@ class Verzeichnis:
             for fid, (person, name) in self.zugeordnet().items()
         )
 
+    def finger_loesen(self, finger_id: int) -> None:
+        """Nur die Zuordnung zur Person entfernen; im Sensor bleibt der Finger und öffnet
+        weiter. Er gilt danach als „ohne Namen“."""
+        if finger_id not in self.zugeordnet():
+            raise VerzeichnisFehler("finger_unbekannt")
+        for person in self.personen.values():
+            for name, fid in list(person.finger.items()):
+                if fid == finger_id:
+                    del person.finger[name]
+        self.gesehen.add(finger_id)
+
     def finger_entfernen(self, finger_id: int) -> None:
         for person in self.personen.values():
             for name, fid in list(person.finger.items()):

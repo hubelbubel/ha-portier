@@ -2,6 +2,8 @@
 
 ## 0.4.1 – 19.12.2026
 
+- Rückfragen kamen doppelt und neue Personen wurden doppelt angelegt, nachdem man Portier verlassen und wieder geöffnet hatte. Behoben; jeder Knopf wirkt nur noch einmal.
+- Neu bei jedem angelernten Finger: „Nur Zuordnung lösen“. Der Finger bleibt im Sensor und öffnet weiter, steht danach unter Personen als „ohne Namen“ und lässt sich jemand anderem zuordnen. „Aus dem Sensor löschen“ löscht ihn wie bisher ganz.
 - Wird ein Finger einer Person zugeordnet, zeigt das Protokoll auch die früheren Zugänge mit diesem Finger mit Namen statt „Finger 5“. Schon zugeordnete Finger werden beim Start nachgetragen.
 
 ## 0.4.0 – 19.12.2026

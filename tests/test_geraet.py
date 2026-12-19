@@ -206,3 +206,15 @@ def test_alte_daten_werden_beim_laden_nachgetragen() -> None:
     assert neu.alle_nachtragen() == 1
     assert neu.ereignisse[0].person_id == sam.id
     assert e.person_id is None
+
+
+def test_zuordnung_loesen_laesst_den_finger_im_sensor() -> None:
+    v = g.Verzeichnis()
+    sam = v.person_speichern("Sam")
+    v.finger_zuordnen(4, sam.id, "rechts_zeige")
+    v.finger_loesen(4)
+    assert sam.finger == {}
+    assert v.ohne_namen() == [4]
+    assert v.naechste_freie_id(200) == 0  # 4 bleibt belegt
+    with pytest.raises(g.VerzeichnisFehler):
+        v.finger_loesen(4)

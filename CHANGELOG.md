@@ -1,5 +1,10 @@
 # Änderungen
 
+## 0.6.0 – 20.12.2026
+
+- Haltedauer des Türsummers einstellbar: neue ESPHome-Zahl „Summer Dauer“ (0,2–5 s), im Panel unter Sicherheit → Summer hält. Gilt für Finger, Panel und Benachrichtigung. Dafür die ESPHome-Konfiguration aus dem Repo neu flashen.
+- „Leise öffnen“: Unter dem Knopf „Halten“ wählbar. Dann zieht der Summer nur kurz (ab Werk 0,5 s, unter Sicherheit einstellbar). Braucht die neue ESPHome-Aktion „oeffnen“.
+
 ## 0.5.0 – 20.12.2026
 
 - Behoben: Im Protokoll stand manchmal der Finger, der davor aufgelegt wurde, statt des richtigen („Finger 1“ oder ein anderer Finger als der Daumen). Das ESP schickt die Nummer des Fingers manchmal einen Moment nach dem Ereignis. Portier wartet jetzt bis zu 2 Sekunden auf die neue Nummer. Zuordnungen, die nach einem falschen Eintrag gemacht wurden, bitte einmal prüfen.

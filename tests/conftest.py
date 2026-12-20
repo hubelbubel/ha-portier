@@ -23,6 +23,7 @@ ENTITAETEN = {
     "zustand": ("sensor", "door_fingerprint_state", "Door Fingerprint State", "Bereit"),
     "klingel": ("event", "klingel", "Klingel", "unknown"),
     "tueroeffner": ("switch", "eingangstuere_summer", "Eingangstüre Summer", "off"),
+    "summer_dauer": ("number", "summer_dauer", "Summer Dauer", "2.0"),
     "aktiv": ("switch", "fingerabdruck_aktiv", "Fingerabdruck aktiv", "on"),
 }
 
@@ -69,7 +70,7 @@ async def esp(hass: HomeAssistant) -> Esp:
         ids[rolle] = eintrag.entity_id
         hass.states.async_set(eintrag.entity_id, zustand)
     ergebnis = Esp(geraet.id, ids)
-    for aktion in ("enroll", "cancel_enroll", "delete"):
+    for aktion in ("enroll", "cancel_enroll", "delete", "oeffnen"):
         ergebnis.aufrufe[aktion] = async_mock_service(hass, "esphome", f"{KNOTEN}_{aktion}")
     ergebnis.aufrufe["switch"] = async_mock_service(hass, "switch", "turn_on")
     hass.states.async_set("camera.haustuer", "idle", {"friendly_name": "Haustür"})

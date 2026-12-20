@@ -135,6 +135,7 @@ class Einstellungen:
     # „sofort“ oder „aus“
     schloss_foto: str = "bewegung"
     post_melden: bool = True  # Benachrichtigung „Post ist da“
+    leise_ms: int = 500  # Haltedauer des Summers beim leisen Öffnen
 
 
 SCHLOSS_FOTO: tuple[str, ...] = ("bewegung", "sofort", "aus")

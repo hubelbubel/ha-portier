@@ -15,7 +15,7 @@ substitutions:
   max_fehlversuche: "10"       # so viele unbekannte Finger -> Sperre
   sperrdauer: 5min             # Dauer der Sperre
   fehlversuch_verfall: 10min   # Zähler verfällt, wenn so lange kein Fehlversuch kam
-  summer_dauer: 2s
+  summer_dauer_s: "2"          # Haltedauer des Summers ab Werk; in HA änderbar („Summer Dauer“)
 
 esphome:
   name: "esp32-eingangstuere"
@@ -64,6 +64,16 @@ api:
     - action: delete_all
       then:
         - fingerprint_grow.delete_all:
+    # Öffnen mit eigener Haltedauer (Portier: „Leise öffnen“, z. B. 500 ms).
+    # Begrenzt auf 0,1–5 s; danach gilt wieder „Summer Dauer“.
+    - action: oeffnen
+      variables:
+        dauer_ms: int
+      then:
+        - globals.set:
+            id: summer_einmal_ms
+            value: !lambda 'return std::max<int>(100, std::min<int>(dauer_ms, 5000));'
+        - switch.turn_on: door_opener
 
 ota:
   - platform: esphome
@@ -88,6 +98,11 @@ wifi:
 # Zustand für die Brute-Force-Sperre
 # ------------------------------------------------------------
 globals:
+  # Haltedauer nur für das nächste Öffnen (Aktion „oeffnen“), 0 = „Summer Dauer“
+  - id: summer_einmal_ms
+    type: int
+    restore_value: false
+    initial_value: '0'
   - id: failed_attempts
     type: int
     restore_value: false
@@ -380,7 +395,11 @@ switch:
     icon: "mdi:door"
     restore_mode: ALWAYS_OFF   # explizit – nach Reboot nie an
     on_turn_on:
-      - delay: ${summer_dauer}
+      - delay: !lambda |-
+          int ms = id(summer_einmal_ms) > 0 ? id(summer_einmal_ms)
+                                            : (int) (id(summer_dauer).state * 1000);
+          id(summer_einmal_ms) = 0;
+          return ms;
       - switch.turn_off: door_opener
 
   # Fingerabdruck an/aus (Urlaub, Nacht, ...). Öffnen per HA geht weiter.
@@ -390,6 +409,23 @@ switch:
     icon: mdi:fingerprint
     optimistic: true
     restore_mode: RESTORE_DEFAULT_ON
+
+number:
+  # Haltedauer des Summers, in Home Assistant und im Portier-Panel einstellbar.
+  # Gilt für Finger, Schalter und Portier; bleibt über einen Neustart erhalten.
+  - platform: template
+    id: summer_dauer
+    name: "Summer Dauer"
+    icon: mdi:timer-outline
+    entity_category: config
+    unit_of_measurement: s
+    mode: box
+    min_value: 0.2
+    max_value: 5
+    step: 0.1
+    initial_value: ${summer_dauer_s}
+    restore_value: true
+    optimistic: true
 
 button:
   # Sperre manuell aufheben

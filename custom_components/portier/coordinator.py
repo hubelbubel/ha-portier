@@ -832,13 +832,34 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         if pfade:
             await self.hass.async_add_executor_job(loeschen)
 
-    async def oeffnen(self, context: Context | None = None) -> None:
+    @property
+    def leise_moeglich(self) -> bool:
+        return self.demo or (self.esp is not None and "oeffnen" in self.esp.aktionen)
+
+    async def oeffnen(self, context: Context | None = None, *, leise: bool = False) -> None:
+        """Summer an. Normal mit der Haltedauer am ESP („Summer Dauer“), leise kurz über die
+        ESPHome-Aktion „oeffnen“ mit eigener Dauer."""
         if self.demo:
             return
         assert self.esp is not None
         tuer = self.esp.entitaeten.get("tueroeffner")
         if tuer is None:
             raise HomeAssistantError(translation_domain=DOMAIN, translation_key="kein_tueroeffner")
+        if leise:
+            if "oeffnen" not in self.esp.aktionen:
+                raise HomeAssistantError(
+                    translation_domain=DOMAIN,
+                    translation_key="esp_aktion_fehlt",
+                    translation_placeholders={"aktion": "oeffnen"},
+                )
+            await self.hass.services.async_call(
+                "esphome",
+                self.esp.aktionen["oeffnen"],
+                {"dauer_ms": self.verzeichnis.einstellungen.leise_ms},
+                blocking=True,
+                context=context,
+            )
+            return
         await self.hass.services.async_call(
             "switch", "turn_on", {"entity_id": tuer}, blocking=True, context=context
         )
@@ -901,6 +922,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             "fehlversuche": v.fehlversuche(jetzt),
             "einstellungen": asdict(v.einstellungen),
             "anlernen": asdict(self.anlernen) if self.anlernen else None,
+            "leise_moeglich": self.leise_moeglich,
         }
 
 

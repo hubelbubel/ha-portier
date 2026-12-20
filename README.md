@@ -53,12 +53,13 @@ Die Entscheidung, ob die Tür aufgeht, trifft weiterhin der ESP. Fällt Home Ass
 | Door Fingerprint Last Confidence, Count, Capacity, Security Level | sensor | Anzeige |
 | Klingel | event | Klingeln im Protokoll |
 | Eingangstüre Summer | switch | Öffnen aus dem Panel |
+| Summer Dauer | number | Haltedauer des Summers, im Panel unter Sicherheit einstellbar |
 | Fingerabdruck aktiv | switch | An/aus im Panel |
 | Fingerabdruck gesperrt | binary_sensor | Anzeige der Sperre |
 | Fingerabdruck-Sperre aufheben | button | Sperre aufheben im Panel |
 | Status | binary_sensor | Erreichbarkeit |
 
-Dazu die Aktionen `enroll`, `cancel_enroll` und `delete` unter `api: actions:`.
+Dazu die Aktionen `enroll`, `cancel_enroll` und `delete` unter `api: actions:`, für „Leise öffnen“ auch `oeffnen` (Variable `dauer_ms`).
 
 Werte der Konfiguration:
 
@@ -67,7 +68,10 @@ Werte der Konfiguration:
 | Sperre nach | 10 unbekannten Fingern |
 | Dauer der Sperre | 5 Minuten |
 | Fehlversuche verfallen nach | 10 Minuten ohne neuen Fehlversuch |
-| Summer an | 2 Sekunden |
+| Summer an | 2 Sekunden ab Werk, in HA 0,2–5 s („Summer Dauer“, bleibt über Neustarts) |
+| Leise öffnen | 0,5 Sekunden ab Werk, im Panel 0,2–1,5 s; der ESP lässt 0,1–5 s zu |
+
+**Leise öffnen:** Im Panel unter dem Knopf „Halten“ „Leise öffnen“ antippen; das Panel merkt sich die Wahl auf diesem Gerät. Dann zieht der Summer nur kurz. Ob die Tür bei so kurzer Zeit aufgeht, hängt vom Türöffner ab, deshalb erst ausprobieren. Finger, Benachrichtigung und Dashboard öffnen immer mit der normalen Dauer.
 
 ## Türschloss (Nuki)
 
@@ -163,4 +167,4 @@ Das Panel (`custom_components/portier/frontend/`) braucht keinen Build-Schritt. 
 
 ## Stand
 
-Version 0.5.0.
+Version 0.6.0.

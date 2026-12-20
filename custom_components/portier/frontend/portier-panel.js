@@ -235,6 +235,7 @@ class PortierPanel extends HTMLElement {
     this.attachShadow({ mode: "open" });
     this._ansicht = "protokoll";
     this._filter = "alle";
+    this._leise = localStorage.getItem("portier-leise") === "1"; // je Gerät gemerkt
     this._stand = null;
     this._schicht = null; // {typ, ...}
     this._urls = new Map();
@@ -415,6 +416,7 @@ class PortierPanel extends HTMLElement {
       anzahl: zahl("anzahl"), kapazitaet: zahl("kapazitaet") ?? this._stand.kapazitaet, stufe: zahl("stufe"),
       schloss: sch ? (sch.demo_zustand || zustandVon(sch.entitaet)) : undefined,
       tuer: zustandVon(this._stand.tuerkontakt),
+      summerDauer: zustandVon(this._stand.entitaeten?.summer_dauer),
       schlossBatterie: sch ? zustandVon(sch.batterie) : undefined,
     };
   }
@@ -463,7 +465,7 @@ class PortierPanel extends HTMLElement {
         : `<div class="strich" style="left:${bandProzent(e.zeit)}%;background:${farbe[e.art]}"></div>`).join("")}
       <div class="jetzt" style="left:${jetzt}%"></div></div>
       <div class="stunden"><span>06</span><span>10</span><span>14</span><span>18</span><span>22</span></div>
-      <div class="geraet-unten"><div class="neben">${unter}</div>${this._haltenKnopf()}</div></section>`;
+      <div class="geraet-unten"><div class="neben">${unter}${s.leise_moeglich ? `<button class="chip wahl ${this._leise ? "an" : ""}" style="margin-top:10px;min-height:34px;padding:0 12px;font-size:13px" aria-pressed="${this._leise}" data-aktion="leise">${this._leise ? icon("haken", 14) : ""}Leise öffnen</button>` : ""}</div>${this._haltenKnopf()}</div></section>`;
     html += this._schlossKarte();
     const filter = [["alle", "Alle"], ["zugang", "Zugänge"], ["unbekannt", "Unbekannt"], ["klingel", "Klingel"]];
     if (s.schloss || s.ereignisse.some((e) => e.art === "schloss")) filter.push(["schloss", "Schloss"]);
@@ -627,8 +629,37 @@ class PortierPanel extends HTMLElement {
         <div class="zeile" style="min-height:56px"><span><span style="display:block">Fotos aufbewahren</span><span class="leise" style="font-size:12px">Nur lokal in Home Assistant</span></span>
         <select data-aktion="aufbewahrung" aria-label="Aufbewahrung" ${this._admin ? "" : "disabled"}>${tage.map((t) => `<option value="${t}" ${s.einstellungen.aufbewahrung_tage === t ? "selected" : ""}>${t} Tage</option>`).join("")}</select></div>` : ""}
     </section>`;
+    html += this._summer();
     html += this._nachrichten();
     return html;
+  }
+
+  // Haltedauer des Türsummers: normal am ESP („Summer Dauer“), leise in Portier
+  _summer() {
+    const s = this._stand;
+    if (!s.demo && !s.entitaeten.tueroeffner) return "";
+    const dauer = s.entitaeten.summer_dauer ? this._hass.states[s.entitaeten.summer_dauer] : null;
+    const jetzt = dauer ? parseFloat(dauer.state) : null;
+    const normal = [0.5, 1, 1.5, 2, 3, 4, 5];
+    if (jetzt != null && Number.isFinite(jetzt) && !normal.includes(jetzt)) normal.push(jetzt);
+    normal.sort((a, b) => a - b);
+    const leise = [200, 300, 500, 800, 1000, 1500];
+    const lms = s.einstellungen.leise_ms;
+    if (!leise.includes(lms)) leise.push(lms);
+    leise.sort((a, b) => a - b);
+    const sek = (x) => `${String(x).replace(".", ",")} s`;
+    const aus = this._admin ? "" : "disabled";
+    let html = `<section class="karte zeilen" style="margin-top:10px" aria-label="Türsummer">`;
+    html += dauer
+      ? `<div class="zeile"><span>Summer hält</span><select data-aktion="summer-dauer" aria-label="Haltedauer des Summers" ${aus}>${normal.map((x) => `<option value="${x}" ${x === jetzt ? "selected" : ""}>${sek(x)}</option>`).join("")}</select></div>`
+      : `<div class="zeile"><span>Summer hält</span><span class="wert">${s.demo ? "Demo" : "Fest im ESP"}</span></div>`;
+    html += s.leise_moeglich
+      ? `<div class="zeile"><span><span style="display:block">Leise öffnen</span><span class="leise" style="font-size:12px">Kurzer Summer, wenn „Leise öffnen“ gewählt ist</span></span><select data-aktion="leise-dauer" aria-label="Haltedauer beim leisen Öffnen" ${aus}>${leise.map((x) => `<option value="${x}" ${x === lms ? "selected" : ""}>${sek(x / 1000)}</option>`).join("")}</select></div>`
+      : "";
+    if (!s.demo && (!dauer || !s.leise_moeglich)) {
+      html += '<p class="leise" style="margin:0;padding:12px 0;font-size:12px;line-height:1.4">Für einstellbare Haltedauer und leises Öffnen die ESPHome-Konfiguration aus dem Repo neu flashen (Zahl „Summer Dauer“, Aktion „oeffnen“).</p>';
+    }
+    return html + "</section>";
   }
 
   _schlossFoto() {
@@ -879,6 +910,10 @@ class PortierPanel extends HTMLElement {
       case "schloss-verriegeln":
         await this._ws({ type: "portier/schloss", befehl: "verriegeln" });
         this._melden("Wird verriegelt …"); break;
+      case "leise":
+        this._leise = !this._leise;
+        localStorage.setItem("portier-leise", this._leise ? "1" : "0");
+        this._zeichnen(); break;
       case "post-melden":
         await this._ws({ type: "portier/einstellungen", post_melden: !this._stand.einstellungen.post_melden }); break;
       case "schloss-foto":
@@ -898,6 +933,10 @@ class PortierPanel extends HTMLElement {
     const aktion = e.target.dataset?.aktion;
     if (aktion === "aktiv") {
       await this._hass.callService("switch", e.target.checked ? "turn_on" : "turn_off", { entity_id: this._stand.entitaeten.aktiv });
+    } else if (aktion === "summer-dauer") {
+      await this._hass.callService("number", "set_value", { entity_id: this._stand.entitaeten.summer_dauer, value: Number(e.target.value) });
+    } else if (aktion === "leise-dauer") {
+      await this._ws({ type: "portier/einstellungen", leise_ms: Number(e.target.value) });
     } else if (aktion === "aufbewahrung") {
       await this._ws({ type: "portier/einstellungen", aufbewahrung_tage: Number(e.target.value) });
     }
@@ -924,7 +963,7 @@ class PortierPanel extends HTMLElement {
         const text = knopf.dataset.text || "Halten";
         try {
           if (befehl) await this._ws({ type: "portier/schloss", befehl });
-          else await this._ws({ type: "portier/oeffnen" });
+          else await this._ws({ type: "portier/oeffnen", ...(this._leise && this._stand.leise_moeglich ? { leise: true } : {}) });
           knopf.classList.add("offen");
           knopf.querySelector("small").textContent = befehl === "entriegeln" ? "Entriegelt" : "Offen";
           setTimeout(() => { knopf.classList.remove("offen"); knopf.querySelector("small").textContent = text; }, 2500);

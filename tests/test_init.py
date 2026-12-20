@@ -354,3 +354,23 @@ async def test_finger_id_kommt_nie_frist_nimmt_den_letzten_wert(
     async_fire_time_changed(hass)
     await hass.async_block_till_done()
     assert p.verzeichnis.ereignisse[0].finger_id == 2
+
+
+async def test_leise_oeffnen_mit_kurzer_dauer(
+    hass: HomeAssistant, loaded: MockConfigEntry, esp: Esp, hass_ws_client
+) -> None:
+    p = portier(loaded)
+    assert p.stand()["leise_moeglich"] is True
+    assert p.esp.entitaeten["summer_dauer"] == esp.ids["summer_dauer"]
+    ws = await hass_ws_client(hass)
+    await ws.send_json_auto_id({"type": "portier/einstellungen", "leise_ms": 300})
+    assert (await ws.receive_json())["success"]
+    await ws.send_json_auto_id({"type": "portier/oeffnen", "leise": True})
+    assert (await ws.receive_json())["success"]
+    assert esp.aufrufe["oeffnen"][0].data == {"dauer_ms": 300}
+    assert esp.aufrufe["switch"] == []
+    await ws.send_json_auto_id({"type": "portier/oeffnen"})
+    assert (await ws.receive_json())["success"]
+    assert len(esp.aufrufe["switch"]) == 1
+    await ws.send_json_auto_id({"type": "portier/einstellungen", "leise_ms": 50})
+    assert not (await ws.receive_json())["success"]

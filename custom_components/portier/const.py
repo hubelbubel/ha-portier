@@ -6,7 +6,7 @@ from datetime import timedelta
 from typing import Final
 
 DOMAIN: Final = "portier"
-VERSION: Final = "0.5.0"
+VERSION: Final = "0.6.0"
 
 CONF_DEVICE: Final = "device_id"
 CONF_CAMERA: Final = "camera"
@@ -46,6 +46,7 @@ ROLLEN: Final[dict[str, tuple[str, tuple[str, ...]]]] = {
     "zustand": ("sensor", ("Door Fingerprint State",)),
     "klingel": ("event", ("Klingel",)),
     "tueroeffner": ("switch", ("Eingangstüre Summer",)),
+    "summer_dauer": ("number", ("Summer Dauer",)),
     "aktiv": ("switch", ("Fingerabdruck aktiv",)),
     "gesperrt": ("binary_sensor", ("Fingerabdruck gesperrt",)),
     "sperre_aufheben": ("button", ("Fingerabdruck-Sperre aufheben",)),

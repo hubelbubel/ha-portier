@@ -76,7 +76,9 @@ async def ws_abonnieren(
     conn.send_result(msg["id"])
 
 
-@websocket_api.websocket_command({probatio.Required("type"): "portier/oeffnen"})
+@websocket_api.websocket_command(
+    {probatio.Required("type"): "portier/oeffnen", probatio.Optional("leise", default=False): bool}
+)
 @websocket_api.async_response
 @_mit_portier
 async def ws_oeffnen(
@@ -85,7 +87,7 @@ async def ws_oeffnen(
     msg: dict[str, Any],
     p: PortierCoordinator,
 ) -> None:
-    await p.oeffnen(Context(user_id=conn.user.id if conn.user else None))
+    await p.oeffnen(Context(user_id=conn.user.id if conn.user else None), leise=msg["leise"])
     conn.send_result(msg["id"])
 
 
@@ -245,6 +247,7 @@ async def ws_anlernen_abbrechen(
         probatio.Optional("benachrichtigen_bei"): [probatio.In(g.ARTEN)],
         probatio.Optional("schloss_foto"): probatio.In(g.SCHLOSS_FOTO),
         probatio.Optional("post_melden"): bool,
+        probatio.Optional("leise_ms"): probatio.All(int, probatio.Range(min=100, max=2000)),
     }
 )
 @websocket_api.require_admin
@@ -270,6 +273,8 @@ async def ws_einstellungen(
         e.schloss_foto = msg["schloss_foto"]
     if "post_melden" in msg:
         e.post_melden = msg["post_melden"]
+    if "leise_ms" in msg:
+        e.leise_ms = msg["leise_ms"]
     p.geaendert()
     conn.send_result(msg["id"])
 

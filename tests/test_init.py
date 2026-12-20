@@ -309,3 +309,48 @@ async def test_zuordnung_loesen_ohne_loeschen_am_esp(
     )
     assert (await ws.receive_json())["success"]
     assert alex.finger == {"links_daumen": 5}
+
+
+async def test_event_vor_der_finger_id_nimmt_die_neue_id(
+    hass: HomeAssistant, loaded: MockConfigEntry, esp: Esp, freezer: FrozenDateTimeFactory
+) -> None:
+    """ESPHome sendet Events sofort und Sensorwerte gesammelt: Das Event kann vor der neuen
+    Finger-ID ankommen. Früher landete dann der Finger davor im Protokoll."""
+    p = portier(loaded)
+    esp.setzen(hass, "letzte_id", "1")
+    freezer.tick(timedelta(minutes=5))
+    esp.setzen(hass, "scan", "2026-12-15T08:00:01+00:00", event_type="matched")
+    await hass.async_block_till_done()
+    assert p.verzeichnis.ereignisse == []  # wartet auf die Finger-ID
+    esp.setzen(hass, "letzte_id", "4")
+    esp.setzen(hass, "konfidenz", "120")
+    await hass.async_block_till_done()
+    assert p.verzeichnis.ereignisse[0].finger_id == 4
+
+
+async def test_gleicher_finger_zweimal(
+    hass: HomeAssistant, loaded: MockConfigEntry, esp: Esp, freezer: FrozenDateTimeFactory
+) -> None:
+    p = portier(loaded)
+    esp.setzen(hass, "letzte_id", "3")
+    freezer.tick(timedelta(minutes=5))
+    esp.setzen(hass, "scan", "2026-12-15T08:00:01+00:00", event_type="matched")
+    await hass.async_block_till_done()
+    esp.setzen(hass, "letzte_id", "3")  # gleicher Wert, nur gemeldet
+    esp.setzen(hass, "konfidenz", "0")
+    await hass.async_block_till_done()
+    assert p.verzeichnis.ereignisse[0].finger_id == 3
+
+
+async def test_finger_id_kommt_nie_frist_nimmt_den_letzten_wert(
+    hass: HomeAssistant, loaded: MockConfigEntry, esp: Esp, freezer: FrozenDateTimeFactory
+) -> None:
+    p = portier(loaded)
+    esp.setzen(hass, "letzte_id", "2")
+    freezer.tick(timedelta(minutes=5))
+    esp.setzen(hass, "scan", "2026-12-15T08:00:01+00:00", event_type="matched")
+    await hass.async_block_till_done()
+    freezer.tick(timedelta(seconds=3))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert p.verzeichnis.ereignisse[0].finger_id == 2

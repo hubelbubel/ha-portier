@@ -244,6 +244,7 @@ async def ws_anlernen_abbrechen(
         probatio.Optional("benachrichtigen"): [str],
         probatio.Optional("benachrichtigen_bei"): [probatio.In(g.ARTEN)],
         probatio.Optional("schloss_foto"): probatio.In(g.SCHLOSS_FOTO),
+        probatio.Optional("post_melden"): bool,
     }
 )
 @websocket_api.require_admin
@@ -267,6 +268,8 @@ async def ws_einstellungen(
         e.benachrichtigen_bei = list(dict.fromkeys(msg["benachrichtigen_bei"]))
     if "schloss_foto" in msg:
         e.schloss_foto = msg["schloss_foto"]
+    if "post_melden" in msg:
+        e.post_melden = msg["post_melden"]
     p.geaendert()
     conn.send_result(msg["id"])
 

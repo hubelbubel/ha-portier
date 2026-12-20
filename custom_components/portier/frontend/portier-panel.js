@@ -455,7 +455,7 @@ class PortierPanel extends HTMLElement {
     const jetzt = bandProzent(new Date().toISOString());
     let html = `<section class="karte geraet" aria-label="Haustür">
       <div><div class="name">Haustür</div><div class="zustand ${ton}"><span class="punkt-z"></span>${zustand.titel}</div>
-        <div class="kennzahl">${zahlen.zugaenge}</div><div class="kennzahl-text">${zahlen.zugaenge === 1 ? "Zugang" : "Zugänge"} heute${zahlen.unbekannt ? ` · ${zahlen.unbekannt} unbekannt` : ""}${zahlen.klingeln ? ` · ${zahlen.klingeln}× geklingelt` : ""}</div></div>
+        <div class="kennzahl">${zahlen.zugaenge}</div><div class="kennzahl-text">${zahlen.zugaenge === 1 ? "Zugang" : "Zugänge"} heute${zahlen.unbekannt ? ` · ${zahlen.unbekannt} unbekannt` : ""}${zahlen.klingeln ? ` · ${zahlen.klingeln}× geklingelt` : ""}${zahlen.post ? ` · Post ${uhrzeit(zahlen.post)}` : ""}</div></div>
       <div class="geraet-bild">${tuerBild(bildZustand)}</div>
       <div class="band" role="img" aria-label="Tagesverlauf 6 bis 22 Uhr: ${zahlenText(zahlen)}"><div class="basis"></div><div class="vorbei" style="width:${jetzt}%"></div>
       ${heute.map((e) => e.art === "klingel"
@@ -468,6 +468,7 @@ class PortierPanel extends HTMLElement {
     const filter = [["alle", "Alle"], ["zugang", "Zugänge"], ["unbekannt", "Unbekannt"], ["klingel", "Klingel"]];
     if (s.schloss || s.ereignisse.some((e) => e.art === "schloss")) filter.push(["schloss", "Schloss"]);
     if (s.tuerkontakt || s.ereignisse.some((e) => e.art === "tuer")) filter.push(["tuer", "Tür"]);
+    if (s.briefkasten || s.ereignisse.some((e) => e.art === "post")) filter.push(["post", "Post"]);
     html += `<div class="chips filter" role="group" aria-label="Filter">${filter.map(([id, n]) =>
       `<button class="chip ${this._filter === id ? "an" : ""}" aria-pressed="${this._filter === id}" data-aktion="filter" data-wert="${id}">${n}</button>`).join("")}</div>`;
     const liste = zusammenfassen(filtern(s.ereignisse, this._filter));
@@ -609,6 +610,7 @@ class PortierPanel extends HTMLElement {
       ${s.schloss ? zeile("Türschloss", st.schloss && schlossZustand(st.schloss).erreichbar ? '<span class="lampe"></span>Verbunden' : '<span class="lampe aus"></span>Nicht erreichbar') : ""}
       ${s.schloss || s.tuerkontakt ? zeile("Türkontakt", !s.tuerkontakt ? "Keiner" : s.schloss?.tuer === s.tuerkontakt ? "Vom Schloss"
         : esc(this._hass.states[s.tuerkontakt]?.attributes?.friendly_name || s.tuerkontakt)) : ""}
+      ${s.briefkasten ? zeile("Briefkasten", esc(this._hass.states[s.briefkasten]?.attributes?.friendly_name || s.briefkasten)) : ""}
       ${s.schloss ? zeile("Bewegungsmelder", s.schloss.bewegung ? esc(this._hass.states[s.schloss.bewegung]?.attributes?.friendly_name || s.schloss.bewegung) : "Keiner") : ""}</section>`;
     const kamera = s.kamera ? this._hass.states[s.kamera] : null;
     const fotos = [["zugang", "Zugang"], ["unbekannt", "Unbekannt"]];
@@ -620,7 +622,7 @@ class PortierPanel extends HTMLElement {
         <div class="chips" style="margin:8px 0 0;gap:6px">${fotos.map(([id, n]) => {
           const an = s.einstellungen.fotos_bei.includes(id);
           return `<button class="chip wahl ${an ? "an" : ""}" aria-pressed="${an}" data-aktion="foto-bei" data-wert="${id}" ${this._admin ? "" : "disabled"}>${an ? icon("haken", 14) : ""}${n}</button>`;
-        }).join("")}</div><p class="leise" style="margin:8px 0 0;font-size:12px">Beim Klingeln immer, als Serie aus drei Fotos.${s.tuerkontakt ? " Öffnet sich die Tür ohne Zugang davor, auch immer." : ""}</p></div>
+        }).join("")}</div><p class="leise" style="margin:8px 0 0;font-size:12px">Beim Klingeln immer, als Serie aus drei Fotos.${s.briefkasten ? " Wenn Post kommt, zwei Fotos." : ""}${s.tuerkontakt ? " Öffnet sich die Tür ohne Zugang davor, auch immer." : ""}</p></div>
         ${s.schloss ? this._schlossFoto() : ""}
         <div class="zeile" style="min-height:56px"><span><span style="display:block">Fotos aufbewahren</span><span class="leise" style="font-size:12px">Nur lokal in Home Assistant</span></span>
         <select data-aktion="aufbewahrung" aria-label="Aufbewahrung" ${this._admin ? "" : "disabled"}>${tage.map((t) => `<option value="${t}" ${s.einstellungen.aufbewahrung_tage === t ? "selected" : ""}>${t} Tage</option>`).join("")}</select></div>` : ""}
@@ -659,7 +661,7 @@ class PortierPanel extends HTMLElement {
       return html + '<p class="leise" style="margin:12px 0 0;font-size:13px">Kein Handy gefunden. Dafür muss die Home-Assistant-App auf dem Handy angemeldet sein.</p></section>';
     }
     html += `<div class="leise" style="margin-top:14px;font-size:13px">An</div><div class="chips" style="margin-top:8px;gap:6px">${s.notify_dienste.map((d) => chip("nachricht-an", d, geraeteName(d), e.benachrichtigen.includes(d))).join("")}</div>
-      <div class="leise" style="margin-top:14px;font-size:13px">Bei</div><div class="chips" style="margin-top:8px;gap:6px">${bei.map(([id, n]) => chip("nachricht-bei", id, n, e.benachrichtigen_bei.includes(id))).join("")}</div>`;
+      <div class="leise" style="margin-top:14px;font-size:13px">Bei</div><div class="chips" style="margin-top:8px;gap:6px">${bei.map(([id, n]) => chip("nachricht-bei", id, n, e.benachrichtigen_bei.includes(id))).join("")}${s.briefkasten ? chip("post-melden", "", "Post ist da", e.post_melden) : ""}</div>`;
     return html + "</section>";
   }
 
@@ -877,6 +879,8 @@ class PortierPanel extends HTMLElement {
       case "schloss-verriegeln":
         await this._ws({ type: "portier/schloss", befehl: "verriegeln" });
         this._melden("Wird verriegelt …"); break;
+      case "post-melden":
+        await this._ws({ type: "portier/einstellungen", post_melden: !this._stand.einstellungen.post_melden }); break;
       case "schloss-foto":
         await this._ws({ type: "portier/einstellungen", schloss_foto: wert }); break;
       case "entsperren":

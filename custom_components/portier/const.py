@@ -6,13 +6,14 @@ from datetime import timedelta
 from typing import Final
 
 DOMAIN: Final = "portier"
-VERSION: Final = "0.4.1"
+VERSION: Final = "0.5.0"
 
 CONF_DEVICE: Final = "device_id"
 CONF_CAMERA: Final = "camera"
 CONF_LOCK: Final = "lock"
 CONF_MOTION: Final = "motion"
 CONF_DOOR: Final = "door_contact"
+CONF_MAILBOX: Final = "mailbox"
 DEMO: Final = "demo"
 
 PANEL_URL: Final = "portier"

@@ -14,7 +14,16 @@ from homeassistant.helpers.selector import (
 )
 import probatio
 
-from .const import CONF_CAMERA, CONF_DEVICE, CONF_DOOR, CONF_LOCK, CONF_MOTION, DEMO, DOMAIN
+from .const import (
+    CONF_CAMERA,
+    CONF_DEVICE,
+    CONF_DOOR,
+    CONF_LOCK,
+    CONF_MAILBOX,
+    CONF_MOTION,
+    DEMO,
+    DOMAIN,
+)
 from .esp import finde
 
 TITLE = "Portier"
@@ -42,6 +51,10 @@ def _schema(defaults: Mapping[str, Any]) -> probatio.Schema:
                 CONF_DOOR,
                 description={"suggested_value": defaults.get(CONF_DOOR)},
             ): EntitySelector(EntitySelectorConfig(domain="binary_sensor")),
+            probatio.Optional(
+                CONF_MAILBOX,
+                description={"suggested_value": defaults.get(CONF_MAILBOX)},
+            ): EntitySelector(EntitySelectorConfig(domain="binary_sensor")),
         }
     )
 
@@ -64,6 +77,7 @@ class PortierConfigFlow(ConfigFlow, domain=DOMAIN):
             (CONF_LOCK, "schloss_fehlt"),
             (CONF_MOTION, "bewegung_fehlt"),
             (CONF_DOOR, "bewegung_fehlt"),
+            (CONF_MAILBOX, "bewegung_fehlt"),
         ):
             wert = user_input.get(feld)
             if wert and self.hass.states.get(wert) is None:

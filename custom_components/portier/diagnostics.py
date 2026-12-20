@@ -21,6 +21,7 @@ async def async_get_config_entry_diagnostics(
         "kapazitaet": stand["kapazitaet"],
         "schloss": stand["schloss"],
         "tuerkontakt": _zustand(hass, entry.runtime_data.kontakt),
+        "briefkasten": _zustand(hass, entry.runtime_data.briefkasten),
         "schloss_zustand": _zustand(hass, entry.runtime_data.schloss),
         "personen": [
             {"id": p["id"], "finger": p["finger"], "gueltig_bis": p["gueltig_bis"]}

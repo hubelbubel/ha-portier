@@ -34,7 +34,9 @@ SPERRE = "sperre"  # Sperre nach zu vielen Fehlversuchen
 KLINGEL = "klingel"
 SCHLOSS = "schloss"  # das Türschloss (Nuki) hat entriegelt, geöffnet, verriegelt oder klemmt
 TUER = "tuer"  # der Türkontakt meldet: Tür geöffnet
-ARTEN: tuple[str, ...] = (ZUGANG, UNBEKANNT, ABGELEHNT, SPERRE, KLINGEL, SCHLOSS, TUER)
+POST = "post"  # Briefkasten geöffnet: Post ist da
+ARTEN: tuple[str, ...] = (ZUGANG, UNBEKANNT, ABGELEHNT, SPERRE, KLINGEL, SCHLOSS, TUER, POST)
+POST_SPERRE = timedelta(minutes=10)  # so lange nach „Post ist da“ zählt der Briefkasten nicht
 
 # Bewertung einer Türöffnung
 TUER_OK = "ok"  # kurz davor Finger, Summer, Öffnen über HA oder Schloss entriegelt
@@ -132,6 +134,7 @@ class Einstellungen:
     # Foto, wenn das Schloss öffnet: „bewegung“ (erst wenn sich vor der Tür etwas regt),
     # „sofort“ oder „aus“
     schloss_foto: str = "bewegung"
+    post_melden: bool = True  # Benachrichtigung „Post ist da“
 
 
 SCHLOSS_FOTO: tuple[str, ...] = ("bewegung", "sofort", "aus")
@@ -328,6 +331,12 @@ class Verzeichnis:
         alt = [e for e in self.ereignisse if e.bild and datetime.fromisoformat(e.zeit) < grenze]
         return alt
 
+    def post_gesperrt(self, zeit: datetime) -> bool:
+        """Kam in den letzten POST_SPERRE schon Post? Dann ist das Öffnen nur das Nachfassen
+        der Klappe (oder das Leeren) und wird nicht noch einmal gemeldet."""
+        letzte = next((e for e in self.ereignisse[:100] if e.art == POST), None)
+        return letzte is not None and zeit - datetime.fromisoformat(letzte.zeit) < POST_SPERRE
+
     def zugang_vor(self, zeit: datetime) -> Ereignis | None:
         """Neuester Zugang (Finger, Summer über HA, Schloss entriegelt oder geöffnet) in
         TUER_FENSTER vor `zeit`."""
@@ -456,6 +465,7 @@ def demo(jetzt: datetime) -> Verzeichnis:
         (0, "08:15", KLINGEL, None),
         (0, "08:42", ZUGANG, 1),
         (0, "08:43", TUER, -4),
+        (0, "10:42", POST, None),
         (0, "17:20", SCHLOSS, -2),
         (0, "17:21", TUER, -4),
     )

@@ -3,20 +3,22 @@
     "step": {
       "user": {
         "title": "Portier einrichten",
-        "description": "Wähle den ESP mit dem Fingerabdrucksensor und, falls vorhanden, Kamera, Türschloss, Bewegungsmelder und Türkontakt.",
+        "description": "Wähle den ESP mit dem Fingerabdrucksensor und, falls vorhanden, Kamera, Türschloss, Bewegungsmelder, Türkontakt und Briefkasten.",
         "data": {
           "device_id": "Fingerabdruck-ESP",
           "camera": "Kamera an der Haustür",
           "lock": "Türschloss",
           "motion": "Bewegungsmelder vor der Tür",
-          "door_contact": "Türkontakt"
+          "door_contact": "Türkontakt",
+          "mailbox": "Briefkasten"
         },
         "data_description": {
           "device_id": "Das ESPHome-Gerät mit dem Fingerabdrucksensor. Portier sucht dort die Entitäten „Fingerabdruck“ und „Door Fingerprint Last Finger ID“ sowie die Aktionen zum Anlernen und Löschen.",
           "camera": "Optional. Bei Zugängen, unbekannten Fingern und Klingeln speichert Portier ein Foto, nur lokal in Home Assistant.",
           "lock": "Optional, etwa ein Nuki. Portier bedient es im Panel (verriegeln, entriegeln, Falle ziehen) und trägt jede Änderung ins Protokoll ein.",
           "motion": "Optional. Öffnet das Schloss von selbst (Auto-Unlock), macht Portier das Foto erst, wenn hier oder am Türkontakt des Schlosses etwas passiert, höchstens 3 Minuten lang.",
-          "door_contact": "Optional, ein Fenster- oder Türkontakt an der Haustür. Portier trägt jedes Öffnen ein und prüft, ob kurz davor ein Finger, der Summer oder das Schloss geöffnet hat. Ohne Angabe nimmt Portier den Türsensor des Schlosses, falls es einen hat."
+          "door_contact": "Optional, ein Fenster- oder Türkontakt an der Haustür. Portier trägt jedes Öffnen ein und prüft, ob kurz davor ein Finger, der Summer oder das Schloss geöffnet hat. Ohne Angabe nimmt Portier den Türsensor des Schlosses, falls es einen hat.",
+          "mailbox": "Optional, ein Fenster- oder Türkontakt an der Klappe des Briefkastens. Geht sie auf, meldet Portier „Post ist da“ mit Foto; danach 10 Minuten lang nicht noch einmal."
         }
       },
       "reconfigure": {
@@ -26,14 +28,16 @@
           "camera": "Kamera an der Haustür",
           "lock": "Türschloss",
           "motion": "Bewegungsmelder vor der Tür",
-          "door_contact": "Türkontakt"
+          "door_contact": "Türkontakt",
+          "mailbox": "Briefkasten"
         },
         "data_description": {
           "device_id": "Das ESPHome-Gerät mit dem Fingerabdrucksensor. Portier sucht dort die Entitäten „Fingerabdruck“ und „Door Fingerprint Last Finger ID“ sowie die Aktionen zum Anlernen und Löschen.",
           "camera": "Optional. Bei Zugängen, unbekannten Fingern und Klingeln speichert Portier ein Foto, nur lokal in Home Assistant.",
           "lock": "Optional, etwa ein Nuki. Portier bedient es im Panel (verriegeln, entriegeln, Falle ziehen) und trägt jede Änderung ins Protokoll ein.",
           "motion": "Optional. Öffnet das Schloss von selbst (Auto-Unlock), macht Portier das Foto erst, wenn hier oder am Türkontakt des Schlosses etwas passiert, höchstens 3 Minuten lang.",
-          "door_contact": "Optional, ein Fenster- oder Türkontakt an der Haustür. Portier trägt jedes Öffnen ein und prüft, ob kurz davor ein Finger, der Summer oder das Schloss geöffnet hat. Ohne Angabe nimmt Portier den Türsensor des Schlosses, falls es einen hat."
+          "door_contact": "Optional, ein Fenster- oder Türkontakt an der Haustür. Portier trägt jedes Öffnen ein und prüft, ob kurz davor ein Finger, der Summer oder das Schloss geöffnet hat. Ohne Angabe nimmt Portier den Türsensor des Schlosses, falls es einen hat.",
+          "mailbox": "Optional, ein Fenster- oder Türkontakt an der Klappe des Briefkastens. Geht sie auf, meldet Portier „Post ist da“ mit Foto; danach 10 Minuten lang nicht noch einmal."
         }
       }
     },
@@ -69,7 +73,8 @@
               "sperre": "Sperre",
               "klingel": "Klingel",
               "schloss": "Türschloss",
-              "tuer": "Tür geöffnet"
+              "tuer": "Tür geöffnet",
+              "post": "Post"
             }
           }
         }

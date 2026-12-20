@@ -27,6 +27,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
     async_call_later,
     async_track_state_change_event,
+    async_track_state_report_event,
     async_track_time_interval,
 )
 from homeassistant.helpers.storage import Store
@@ -62,6 +63,9 @@ ANLERN_ZEITLIMIT = 90  # Sekunden ohne Rückmeldung
 KLINGEL_SERIE = (0, 2, 5)  # Sekunden nach dem Klingeln, zu denen ein Foto entsteht
 SUMMER_PRUEFEN = 3  # Sekunden: so lange auf ein Finger-Ereignis warten, bevor „über HA“ zählt
 AKTION_OEFFNEN = "PORTIER_OEFFNEN_"
+POST_SERIE = (0, 2)  # Sekunden: Fotos, wenn Post kommt (Bote noch am Briefkasten)
+FINGER_WARTEN = 2.0  # Sekunden: so lange auf die Nummer des Fingers warten
+FINGER_FRISCH = timedelta(seconds=1)  # so alt darf die Meldung vor dem Event höchstens sein
 OEFFNEN_GUELTIG = timedelta(minutes=10)  # so lange öffnet der Knopf in der Benachrichtigung
 LOCK_OPEN = 1  # LockEntityFeature.OPEN: das Schloss kann die Falle ziehen
 
@@ -102,6 +106,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         schloss: str | None = None,
         bewegung: str | None = None,
         tuerkontakt: str | None = None,
+        briefkasten: str | None = None,
     ) -> None:
         super().__init__(hass, _LOGGER, config_entry=entry, name=DOMAIN)
         self.esp = esp
@@ -109,6 +114,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         self.schloss = schloss
         self.bewegung = bewegung
         self.tuerkontakt = tuerkontakt
+        self.briefkasten = briefkasten
         self.schloss_zubehoer: dict[str, str] = zubehoer(hass, schloss) if schloss else {}
         self.schloss_verfolger = g.SchlossVerfolger()
         self.demo_schloss: str | None = "locked" if esp is None and schloss is None else None
@@ -124,6 +130,8 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         self._ereignis_hoerer: list[Callable[[g.Ereignis], None]] = []
         self._anlern_frist: CALLBACK_TYPE | None = None
         self._summer_pruefung: CALLBACK_TYPE | None = None
+        self._finger_wartet: str | None = None
+        self._finger_frist: CALLBACK_TYPE | None = None
 
     @property
     def demo(self) -> bool:
@@ -165,6 +173,16 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             self._abmelden.append(
                 async_track_state_change_event(self.hass, ents["scan"], self._bei_scan)
             )
+            self._abmelden.append(
+                async_track_state_change_event(
+                    self.hass, self._finger_sensor, self._bei_finger_sensor
+                )
+            )
+            self._abmelden.append(
+                async_track_state_report_event(
+                    self.hass, self._finger_sensor, self._bei_finger_sensor
+                )
+            )
             if "klingel" in ents:
                 self._abmelden.append(
                     async_track_state_change_event(self.hass, ents["klingel"], self._bei_klingel)
@@ -185,6 +203,10 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             )
         elif self.demo_schloss:
             self.schloss_verfolger.start(self.demo_schloss)
+        if self.briefkasten:
+            self._abmelden.append(
+                async_track_state_change_event(self.hass, self.briefkasten, self._bei_briefkasten)
+            )
         if self.kontakt:
             self._abmelden.append(
                 async_track_state_change_event(self.hass, self.kontakt, self._bei_kontakt)
@@ -210,6 +232,8 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             self._anlern_frist()
         if self._summer_pruefung:
             self._summer_pruefung()
+        if self._finger_frist:
+            self._finger_frist()
         await self._store.async_save(self.verzeichnis.als_dict())
 
     # --- Hilfen ---------------------------------------------------------------------
@@ -276,9 +300,54 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         art = g.ESPHOME_TYPEN.get(str(neu.attributes.get("event_type")))
         if art is None:
             return
-        finger_id = self._zahl("letzte_id") if art in (g.ZUGANG, g.ABGELEHNT) else None
+        if art not in (g.ZUGANG, g.ABGELEHNT):
+            self.ereignis_eintragen(art)
+            return
+        # Das ESP schickt „Last Finger ID“ und „Confidence“ vor dem Event, aber die
+        # ESPHome-API sammelt Sensorwerte kurz und sendet Events sofort. Kommt das Event
+        # zuerst an, zeigt der Sensor noch den Finger davor. Dann auf die Meldung warten
+        # (auch mit gleichem Wert), höchstens FINGER_WARTEN Sekunden.
+        if self._finger_wartet is not None:
+            self._finger_fertig()
+        zustand = self.hass.states.get(self._finger_sensor)
+        if zustand is not None and zustand.last_reported >= dt_util.utcnow() - FINGER_FRISCH:
+            self._finger_eintragen(art)
+            return
+        self._finger_wartet = art
+        self._finger_frist = async_call_later(self.hass, FINGER_WARTEN, self._finger_frist_um)
+
+    @property
+    def _finger_sensor(self) -> str:
+        """Der zuletzt gemeldete der beiden Sensoren: Konfidenz, sonst die Finger-ID."""
+        assert self.esp is not None
+        ents = self.esp.entitaeten
+        return ents.get("konfidenz") or ents["letzte_id"]
+
+    @callback
+    def _bei_finger_sensor(self, _event: Event[Any]) -> None:
+        if self._finger_wartet is not None:
+            self._finger_fertig()
+
+    @callback
+    def _finger_frist_um(self, _jetzt: Any) -> None:
+        self._finger_frist = None
+        if self._finger_wartet is not None:
+            _LOGGER.debug("Finger-ID nicht rechtzeitig gemeldet, nehme den letzten Wert")
+            self._finger_fertig()
+
+    @callback
+    def _finger_fertig(self) -> None:
+        art, self._finger_wartet = self._finger_wartet, None
+        if self._finger_frist:
+            self._finger_frist()
+            self._finger_frist = None
+        if art is not None:
+            self._finger_eintragen(art)
+
+    @callback
+    def _finger_eintragen(self, art: str) -> None:
         konfidenz = self._zahl("konfidenz") if art == g.ZUGANG else None
-        self.ereignis_eintragen(art, finger_id, konfidenz)
+        self.ereignis_eintragen(art, self._zahl("letzte_id"), konfidenz)
 
     @callback
     def _bei_klingel(self, event: Event[EventStateChangedData]) -> None:
@@ -311,6 +380,18 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         for hoerer in list(self._ereignis_hoerer):
             hoerer(eintrag)
         self.geaendert()
+
+    # --- Briefkasten ----------------------------------------------------------------
+
+    @callback
+    def _bei_briefkasten(self, event: Event[EventStateChangedData]) -> None:
+        neu, alt = event.data["new_state"], event.data["old_state"]
+        if neu is None or alt is None or alt.state != "off" or neu.state != "on":
+            return
+        if self.verzeichnis.post_gesperrt(dt_util.now()):
+            _LOGGER.debug("Briefkasten geöffnet, aber noch in der Sperrzeit")
+            return
+        self.ereignis_eintragen(g.POST)
 
     # --- Türkontakt -----------------------------------------------------------------
 
@@ -360,12 +441,13 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             await self._schloss_fotos(eintrag)
             return
         fotografieren = self.kamera and (
-            eintrag.art == g.KLINGEL or (eintrag.art in einst.fotos_bei and eintrag.quelle is None)
+            eintrag.art in (g.KLINGEL, g.POST)
+            or (eintrag.art in einst.fotos_bei and eintrag.quelle is None)
         )
         if not fotografieren:
             await self._benachrichtigen(eintrag)
             return
-        serie = KLINGEL_SERIE if eintrag.art == g.KLINGEL else (0,)
+        serie = {g.KLINGEL: KLINGEL_SERIE, g.POST: POST_SERIE}.get(eintrag.art, (0,))
         vorher = 0
         for nummer, sekunden in enumerate(serie):
             await asyncio.sleep(sekunden - vorher)
@@ -470,6 +552,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             g.ZUGANG: (f"{name} ist da", f"Haustür geöffnet · {uhr}"),
             g.SCHLOSS: self._schloss_text(eintrag, uhr),
             g.TUER: self._tuer_text(eintrag, uhr),
+            g.POST: ("Post ist da", f"Briefkasten · {uhr}"),
         }[eintrag.art]
 
     def _tuer_text(self, eintrag: g.Ereignis, uhr: str) -> tuple[str, str]:
@@ -499,9 +582,10 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
     async def _benachrichtigen(self, eintrag: g.Ereignis) -> None:
         einst = self.verzeichnis.einstellungen
         alarm = eintrag.art == g.TUER and eintrag.bewertung == g.TUER_EINBRUCH
-        if not einst.benachrichtigen or (
-            eintrag.art not in einst.benachrichtigen_bei and not alarm
-        ):
+        gewaehlt = (
+            einst.post_melden if eintrag.art == g.POST else eintrag.art in einst.benachrichtigen_bei
+        )
+        if not einst.benachrichtigen or not (gewaehlt or alarm):
             return
         if eintrag.art == g.SCHLOSS and eintrag.aktion == g.VERRIEGELT:
             return  # Verriegeln ist der Normalfall, dazu keine Nachricht
@@ -802,6 +886,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             "kamera": self.kamera,
             "schloss": self._schloss_stand(),
             "tuerkontakt": self.kontakt,
+            "briefkasten": self.briefkasten,
             "notify_dienste": self.notify_dienste(),
             "kapazitaet": self.kapazitaet,
             "finger": list(g.FINGER),

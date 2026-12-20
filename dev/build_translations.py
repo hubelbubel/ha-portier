@@ -52,14 +52,21 @@ FELDER: dict[str, dict[str, T]] = {
             "Optional, a window or door contact on the front door. Portier logs every opening and checks whether a finger, the buzzer or the lock opened shortly before. If empty, Portier uses the lock's door sensor, if it has one.",
         ),
     },
+    "mailbox": {
+        "data": ("Briefkasten", "Mailbox"),
+        "help": (
+            "Optional, ein Fenster- oder Türkontakt an der Klappe des Briefkastens. Geht sie auf, meldet Portier „Post ist da“ mit Foto; danach 10 Minuten lang nicht noch einmal.",
+            "Optional, a window or door contact on the mailbox flap. When it opens, Portier reports “mail is here” with a photo, then not again for 10 minutes.",
+        ),
+    },
 }
 CONFIG: dict[str, Any] = {
     "step": {
         "user": {
             "title": ("Portier einrichten", "Set up Portier"),
             "description": (
-                "Wähle den ESP mit dem Fingerabdrucksensor und, falls vorhanden, Kamera, Türschloss, Bewegungsmelder und Türkontakt.",
-                "Choose the ESP with the fingerprint reader and, if available, the door camera, lock, motion sensor and door contact.",
+                "Wähle den ESP mit dem Fingerabdrucksensor und, falls vorhanden, Kamera, Türschloss, Bewegungsmelder, Türkontakt und Briefkasten.",
+                "Choose the ESP with the fingerprint reader and, if available, the door camera, lock, motion sensor, door contact and mailbox.",
             ),
         },
         "reconfigure": {"title": ("Portier ändern", "Change Portier")},
@@ -104,6 +111,7 @@ EVENT_TYPEN: dict[str, T] = {
     "klingel": ("Klingel", "Doorbell"),
     "schloss": ("Türschloss", "Door lock"),
     "tuer": ("Tür geöffnet", "Door opened"),
+    "post": ("Post", "Mail"),
 }
 EXCEPTIONS: dict[str, T] = {
     "esp_fehlt": (

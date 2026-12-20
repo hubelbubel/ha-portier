@@ -1,5 +1,11 @@
 # Änderungen
 
+## 0.5.0 – 20.12.2026
+
+- Behoben: Im Protokoll stand manchmal der Finger, der davor aufgelegt wurde, statt des richtigen („Finger 1“ oder ein anderer Finger als der Daumen). Das ESP schickt die Nummer des Fingers manchmal einen Moment nach dem Ereignis. Portier wartet jetzt bis zu 2 Sekunden auf die neue Nummer. Zuordnungen, die nach einem falschen Eintrag gemacht wurden, bitte einmal prüfen.
+- Briefkasten: Bei „Neu konfigurieren“ einen Fenster- oder Türkontakt an der Klappe wählen. Geht sie auf, kommt „Post ist da“ mit zwei Fotos der Türkamera ins Protokoll und als Benachrichtigung. Danach 10 Minuten lang keine weitere Meldung, auch wenn die Klappe noch einmal aufgeht. Die Benachrichtigung lässt sich unter Sicherheit mit „Post ist da“ ein- und ausschalten.
+- Im Kopf steht, wann heute Post kam; neuer Filter „Post“.
+
 ## 0.4.1 – 19.12.2026
 
 - Rückfragen kamen doppelt und neue Personen wurden doppelt angelegt, nachdem man Portier verlassen und wieder geöffnet hatte. Behoben; jeder Knopf wirkt nur noch einmal.

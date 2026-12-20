@@ -87,16 +87,19 @@ export function filtern(ereignisse, filter) {
   if (filter === "klingel") return ereignisse.filter((e) => e.art === "klingel");
   if (filter === "schloss") return ereignisse.filter((e) => e.art === "schloss");
   if (filter === "tuer") return ereignisse.filter((e) => e.art === "tuer");
+  if (filter === "post") return ereignisse.filter((e) => e.art === "post");
   // Unter „Alle“ steht eine Öffnung nach Zugang schon beim Zugang („Tür gleich auf“)
   return ereignisse.filter((e) => !(e.art === "tuer" && e.bewertung === "ok" && e.bezug));
 }
 
 export function tagesZahlen(ereignisse, jetzt = new Date()) {
   const heute = ereignisse.filter((e) => tagName(e.zeit, jetzt) === "Heute");
+  const post = heute.find((e) => e.art === "post");
   return {
     zugaenge: heute.filter((e) => e.art === "zugang").length,
     unbekannt: zusammenfassen(heute).filter((e) => e.art === "unbekannt").length,
     klingeln: heute.filter((e) => e.art === "klingel").length,
+    ...(post ? { post: post.zeit } : {}),
   };
 }
 
@@ -105,6 +108,7 @@ export function zahlenText(z) {
   teile.push(`${z.zugaenge} ${z.zugaenge === 1 ? "Zugang" : "Zugänge"}`);
   if (z.unbekannt) teile.push(`${z.unbekannt} unbekannt`);
   if (z.klingeln) teile.push(`${z.klingeln}× geklingelt`);
+  if (z.post) teile.push(`Post ${uhrzeit(z.post)}`);
   return teile.join(" · ");
 }
 
@@ -251,6 +255,8 @@ export function beschreibung(e, ereignisse = []) {
     }
     case "tuer":
       return tuerBeschreibung(e, ereignisse);
+    case "post":
+      return { titel: "Post ist da", unter: `Briefkasten${e.bild ? " · mit Foto" : ""}`, ton: "neutral" };
     case "klingel": {
       const danach = geoeffnetNach(e, ereignisse);
       const tuer = tuerNach(e, ereignisse);

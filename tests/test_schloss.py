@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import timedelta
 from unittest.mock import AsyncMock, patch
 
 from homeassistant.components.camera import Image
@@ -19,6 +20,7 @@ from custom_components.portier.const import (
     CONF_DEVICE,
     CONF_DOOR,
     CONF_LOCK,
+    CONF_MAILBOX,
     CONF_MOTION,
     DOMAIN,
 )
@@ -320,4 +322,62 @@ async def test_von_innen_ohne_alarm(hass: HomeAssistant, mit_kontakt: MockConfig
         await setzen(hass, KONTAKT, "on")
         await hass.async_block_till_done()
     assert p.verzeichnis.ereignisse[0].bewertung == "ohne_zugang"
+    assert nachrichten == []
+
+
+BRIEFKASTEN = "binary_sensor.briefkasten_klappe"
+
+
+@pytest.fixture
+async def mit_briefkasten(hass: HomeAssistant, esp: Esp) -> MockConfigEntry:
+    hass.states.async_set(BRIEFKASTEN, "off")
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_DEVICE: esp.device_id, CONF_CAMERA: "camera.haustuer", CONF_MAILBOX: BRIEFKASTEN},
+        unique_id=esp.device_id,
+    )
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    return entry
+
+
+async def test_post_mit_foto_nachricht_und_sperrzeit(
+    hass: HomeAssistant, mit_briefkasten: MockConfigEntry, freezer
+) -> None:
+    nachrichten = async_mock_service(hass, "notify", "mobile_app_iphone")
+    p = portier(mit_briefkasten)
+    p.verzeichnis.einstellungen.benachrichtigen = ["mobile_app_iphone"]
+    p.verzeichnis.einstellungen.benachrichtigen_bei = []  # Post hat eine eigene Einstellung
+    with (
+        patch("custom_components.portier.coordinator.async_get_image", AsyncMock(return_value=BILD)),
+        patch("custom_components.portier.coordinator.POST_SERIE", (0, 0)),
+    ):
+        await setzen(hass, BRIEFKASTEN, "on")
+        await setzen(hass, BRIEFKASTEN, "off")
+        await hass.async_block_till_done()
+        # Klappe nochmal auf und zu (Bote, Leeren): in der Sperrzeit keine zweite Meldung
+        freezer.tick(timedelta(minutes=5))
+        await setzen(hass, BRIEFKASTEN, "on")
+        await setzen(hass, BRIEFKASTEN, "off")
+        freezer.tick(timedelta(minutes=6))
+        await setzen(hass, BRIEFKASTEN, "on")
+        await hass.async_block_till_done()
+    post = [e for e in p.verzeichnis.ereignisse if e.art == "post"]
+    assert len(post) == 2
+    assert post[-1].bilder == 2
+    assert [n.data["title"] for n in nachrichten] == ["Post ist da", "Post ist da"]
+    assert nachrichten[0].data["data"]["image"].startswith("/api/portier/bild/")
+
+
+async def test_post_ohne_nachricht_wenn_ausgeschaltet(
+    hass: HomeAssistant, mit_briefkasten: MockConfigEntry
+) -> None:
+    nachrichten = async_mock_service(hass, "notify", "mobile_app_iphone")
+    p = portier(mit_briefkasten)
+    p.verzeichnis.einstellungen.benachrichtigen = ["mobile_app_iphone"]
+    p.verzeichnis.einstellungen.post_melden = False
+    await setzen(hass, BRIEFKASTEN, "on")
+    await hass.async_block_till_done()
+    assert p.verzeichnis.ereignisse[0].art == "post"
     assert nachrichten == []

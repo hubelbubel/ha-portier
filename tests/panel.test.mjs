@@ -153,3 +153,10 @@ test("Türkontakt: Zugang mit „Tür nach … auf“, von innen, ohne Zugang", 
   assert.deepEqual(filtern(liste, "alle").map((e) => e.id), ["t2", "t1", "k", "z"]);
   assert.equal(filtern(liste, "tuer").length, 3);
 });
+
+test("Post im Protokoll und in den Zahlen des Tages", () => {
+  const liste = [{ id: "p", zeit: um(15, 8, 5), art: "post", bild: true }];
+  assert.deepEqual(beschreibung(liste[0], liste), { titel: "Post ist da", unter: "Briefkasten · mit Foto", ton: "neutral" });
+  assert.equal(zahlenText(tagesZahlen(liste, jetzt)), "0 Zugänge · Post 08:05");
+  assert.equal(filtern(liste, "post").length, 1);
+});

@@ -19,6 +19,7 @@ from .const import (
     CONF_DEVICE,
     CONF_DOOR,
     CONF_LOCK,
+    CONF_MAILBOX,
     CONF_MOTION,
     DEMO,
     DOMAIN,
@@ -57,6 +58,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: PortierConfigEntry) -> b
         schloss=entry.data.get(CONF_LOCK),
         bewegung=entry.data.get(CONF_MOTION),
         tuerkontakt=entry.data.get(CONF_DOOR),
+        briefkasten=entry.data.get(CONF_MAILBOX),
     )
     await coordinator.async_laden()
     entry.runtime_data = coordinator

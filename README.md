@@ -21,6 +21,7 @@ Portier arbeitet mit einem selbstgebauten Fingerabdruck-Öffner: ESP32 mit Grow-
 | Sicherheit | Fingerabdruck an/aus, Fehlversuche bis zur Sperre, Sperre aufheben, Zustand des Sensors |
 | Fotos | Beim Klingeln immer, bei Zugang und unbekanntem Finger wählbar; nur lokal, nach 7–90 Tagen automatisch gelöscht |
 | Türkontakt | Optional: jedes Öffnen der Tür im Protokoll mit Dauer, geprüft gegen Finger, Summer und Schloss; Alarm, wenn die Tür bei verriegeltem Schloss ohne Zugang aufgeht |
+| Briefkasten | Optional: Kontakt an der Klappe, „Post ist da“ mit Foto und Benachrichtigung, 10 Minuten Sperrzeit |
 | Türschloss | Optional, etwa ein Nuki: Zustand, Türkontakt, Batterie; Verriegeln, Entriegeln und Falle ziehen im Panel; jede Änderung im Protokoll |
 | Automationen | Event `event.portier_ereignis` mit Person und Finger (beim Schloss `aktion`, `quelle`, `wer`), Sensoren „Zuletzt geöffnet von“ und „Zuletzt geöffnet“ |
 
@@ -107,6 +108,21 @@ Geht die Tür auf (Kontakt von `off` nach `on`), sucht Portier den neuesten Zuga
 
 Ohne Türschloss gibt es keinen Alarm, denn Portier kann dann „von innen“ und „von außen ohne Zugang“ nicht unterscheiden. Ein Schlüssel im Zylinder meldet sich nicht: Wer die verriegelte Tür mit dem Schlüssel öffnet, löst den Alarm aus. Schließt die Tür, steht die Dauer am Eintrag. Event `event.portier_ereignis` mit Typ `tuer` und Attribut `bewertung` (`ok`, `ohne_zugang`, `einbruch`) für eigene Automationen.
 
+## Briefkasten
+
+| Was | Wert |
+|---|---|
+| Auslöser | Kontakt an der Klappe von `off` nach `on` |
+| Fotos | 2 (sofort und nach 2 s), wenn eine Kamera gewählt ist |
+| Sperrzeit | 10 Minuten nach „Post ist da“ zählt der Briefkasten nicht noch einmal (Klappe zweimal bewegt, Leeren) |
+| Benachrichtigung | „Post ist da“, an die unter Sicherheit gewählten Handys; mit „Post ist da“ ein- und ausschaltbar |
+
+Das Leeren wird nicht erfasst.
+
+## Finger-Nummer
+
+ESPHome schickt das Ereignis „Fingerabdruck“ sofort, Sensorwerte wie „Last Finger ID“ aber gesammelt etwa 100 ms später. Portier nimmt die Nummer deshalb erst, wenn der Sensor nach dem Ereignis gemeldet hat, und wartet darauf höchstens 2 Sekunden.
+
 ## Installation
 
 1. In HACS → Benutzerdefinierte Repositories → `https://github.com/hubelbubel/ha-portier`, Typ „Integration“. Für Vorabversionen „Beta-Versionen anzeigen“ einschalten.
@@ -147,4 +163,4 @@ Das Panel (`custom_components/portier/frontend/`) braucht keinen Build-Schritt. 
 
 ## Stand
 
-Version 0.4.1.
+Version 0.5.0.

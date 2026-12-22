@@ -10,9 +10,19 @@ from homeassistant.components.camera import Image
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.helpers import device_registry as dr, entity_registry as er
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import (
+    device_registry as dr,
+    entity_registry as er,
+    issue_registry as ir,
+)
+from homeassistant.util import dt as dt_util
 import pytest
-from pytest_homeassistant_custom_component.common import MockConfigEntry, async_mock_service
+from pytest_homeassistant_custom_component.common import (
+    MockConfigEntry,
+    async_fire_time_changed,
+    async_mock_service,
+)
 
 from custom_components.portier import geraet as g
 from custom_components.portier.const import (
@@ -36,12 +46,19 @@ BEWEGUNG = "binary_sensor.einfahrt_bewegung"
 KONTAKT = "binary_sensor.haustuer_kontakt"
 
 
+_INIT = g.Einstellungen.__init__
+
+
+def _ohne_nachlauf(self: g.Einstellungen, *args, **kwargs) -> None:
+    _INIT(self, *args, **{"tuer_nachlauf": 0, **kwargs})
+
+
 @pytest.fixture(autouse=True)
 def ohne_warten():
     with (
         patch("custom_components.portier.coordinator.SCHLOSS_SERIE", (0, 0)),
         patch("custom_components.portier.coordinator.SCHLOSS_WARTEN", 0.05),
-        patch("custom_components.portier.coordinator.TUER_NACHLAUF", 0),
+        patch.object(g.Einstellungen, "__init__", _ohne_nachlauf),
     ):
         yield
 
@@ -381,3 +398,78 @@ async def test_post_ohne_nachricht_wenn_ausgeschaltet(
     await hass.async_block_till_done()
     assert p.verzeichnis.ereignisse[0].art == "post"
     assert nachrichten == []
+
+
+async def test_schloss_meldet_spaet_kein_fehlalarm(
+    hass: HomeAssistant, mit_kontakt: MockConfigEntry, freezer
+) -> None:
+    """Das Schloss meldet das Entriegeln erst 25 s nach dem Öffnen der Tür."""
+    nachrichten = async_mock_service(hass, "notify", "mobile_app_iphone")
+    p = portier(mit_kontakt)
+    p.verzeichnis.einstellungen.benachrichtigen = ["mobile_app_iphone"]
+    gewartet: list[float] = []
+
+    for nachlauf, bewertung in ((30, "ok"), (10, "einbruch")):
+        p.verzeichnis.einstellungen.tuer_nachlauf = nachlauf
+        p.verzeichnis.ereignisse.clear()
+
+        async def warten(sekunden: float) -> None:
+            gewartet.append(sekunden)
+            if sekunden >= 25:
+                freezer.tick(timedelta(seconds=25))
+                p.verzeichnis.ereignis("schloss", dt_util.now(), quelle="schloss", aktion="entriegelt")
+
+        with (
+            patch("custom_components.portier.coordinator.asyncio.sleep", warten),
+            patch("custom_components.portier.coordinator.async_get_image", AsyncMock(return_value=BILD)),
+        ):
+            await setzen(hass, KONTAKT, "on")
+            await hass.async_block_till_done()
+        tuer = next(e for e in p.verzeichnis.ereignisse if e.art == "tuer")
+        assert tuer.bewertung == bewertung
+        await setzen(hass, KONTAKT, "off")
+    assert [s for s in gewartet if s] == [30, 10]
+    assert len(nachrichten) == 1
+
+
+async def test_hinweis_ohne_empfaenger_fuer_den_alarm(
+    hass: HomeAssistant, mit_kontakt: MockConfigEntry, hass_ws_client, freezer
+) -> None:
+    def hinweis() -> bool:
+        return ir.async_get(hass).async_get_issue(DOMAIN, "kein_empfaenger") is not None
+
+    p = portier(mit_kontakt)
+    assert p.stand()["alarm_ohne_empfaenger"] is True
+    assert hinweis()
+    async_mock_service(hass, "notify", "mobile_app_iphone")
+    ws = await hass_ws_client(hass)
+    await ws.send_json_auto_id({"type": "portier/einstellungen", "benachrichtigen": ["mobile_app_iphone"]})
+    assert (await ws.receive_json())["success"]
+    assert not hinweis()
+    # Das Handy verschwindet aus Home Assistant: spätestens nach einer Stunde fällt es auf
+    hass.services.async_remove("notify", "mobile_app_iphone")
+    freezer.tick(timedelta(hours=1, seconds=5))
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert hinweis()
+    assert await hass.config_entries.async_remove(mit_kontakt.entry_id)
+    assert not hinweis()
+
+
+async def test_entriegeln_nur_fuer_ausgewaehlte(
+    hass: HomeAssistant, mit_kontakt: MockConfigEntry, hass_admin_user, hass_read_only_user
+) -> None:
+    p = portier(mit_kontakt)
+    aufrufe = {d: async_mock_service(hass, "lock", d) for d in ("lock", "unlock", "open")}
+    p.verzeichnis.einstellungen.oeffnen_nur = []
+    gast = Context(user_id=hass_read_only_user.id)
+    for befehl in ("entriegeln", "oeffnen"):
+        for kontext in (gast, None):
+            with pytest.raises(HomeAssistantError) as err:
+                await p.schloss_befehl(befehl, kontext)
+            assert err.value.translation_key == "nicht_erlaubt"
+    await p.schloss_befehl("verriegeln", gast)
+    await p.schloss_befehl("oeffnen", Context(user_id=hass_admin_user.id))
+    p.verzeichnis.einstellungen.oeffnen_nur = [hass_read_only_user.id]
+    await p.schloss_befehl("entriegeln", gast)
+    assert {d: len(a) for d, a in aufrufe.items()} == {"lock": 1, "unlock": 1, "open": 1}

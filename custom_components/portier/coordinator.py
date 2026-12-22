@@ -23,6 +23,7 @@ from homeassistant.core import (
     callback,
 )
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
     async_call_later,
@@ -30,15 +31,17 @@ from homeassistant.helpers.event import (
     async_track_state_report_event,
     async_track_time_interval,
 )
+from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
-from homeassistant.util import dt as dt_util
+from homeassistant.util import dt as dt_util, slugify
 
 from . import geraet as g
 from .const import (
     ANLERN_SCANS,
     AUFRAEUMEN_INTERVALL,
     DOMAIN,
+    ISSUE_KEIN_EMPFAENGER,
     KAPAZITAET_STANDARD,
     PANEL_URL,
     SCHLOSS_BEWEGUNG_VORHER,
@@ -47,7 +50,6 @@ from .const import (
     SIGNAL_AKTUALISIERT,
     SPEICHERN_VERZOEGERUNG,
     STORE_VERSION,
-    TUER_NACHLAUF,
 )
 from .esp import EspGeraet
 from .schloss import zubehoer
@@ -221,6 +223,9 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         self._abmelden.append(
             async_track_time_interval(self.hass, self._aufraeumen, AUFRAEUMEN_INTERVALL)
         )
+
+        # Die Handys melden sich erst im Lauf des Starts an
+        self._abmelden.append(async_at_started(self.hass, self._empfaenger_pruefen))
 
     async def async_beenden(self) -> None:
         for warten in self._regung_warten:
@@ -426,10 +431,11 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         einst = self.verzeichnis.einstellungen
         if self.kamera and (eintrag.bewertung != g.TUER_OK or g.TUER in einst.fotos_bei):
             await self._foto(eintrag, 0)
-        await asyncio.sleep(TUER_NACHLAUF)
+        nachlauf = einst.tuer_nachlauf
+        await asyncio.sleep(nachlauf)
         if self.verzeichnis.finde(eintrag.id) is None:
             return
-        zeit = datetime.fromisoformat(eintrag.zeit) + timedelta(seconds=TUER_NACHLAUF)
+        zeit = datetime.fromisoformat(eintrag.zeit) + timedelta(seconds=nachlauf)
         self.verzeichnis.tuer_nachpruefen(eintrag, zeit)
         self._melden(eintrag)
         await self._benachrichtigen(eintrag)
@@ -540,6 +546,37 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             if d.startswith("mobile_app_")
         )
 
+    @property
+    def alarm_moeglich(self) -> bool:
+        """Mit Türkontakt und Schloss gibt es den Alarm „ohne Zugang geöffnet“."""
+        return self.kontakt is not None and self.schloss is not None
+
+    def alarm_ohne_empfaenger(self) -> bool:
+        """Der Alarm käme bei niemandem an: kein Handy gewählt oder keines davon da."""
+        gewaehlt = self.verzeichnis.einstellungen.benachrichtigen
+        return self.alarm_moeglich and not set(gewaehlt) & set(self.notify_dienste())
+
+    @callback
+    def _empfaenger_pruefen(self, _hass: HomeAssistant | None = None) -> None:
+        if not self.hass.is_running:
+            return
+        if self.alarm_ohne_empfaenger():
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                ISSUE_KEIN_EMPFAENGER,
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key=ISSUE_KEIN_EMPFAENGER,
+            )
+        else:
+            ir.async_delete_issue(self.hass, DOMAIN, ISSUE_KEIN_EMPFAENGER)
+
+    @callback
+    def einstellungen_geaendert(self) -> None:
+        self._empfaenger_pruefen()
+        self.geaendert()
+
     def _text(self, eintrag: g.Ereignis) -> tuple[str, str]:
         uhr = datetime.fromisoformat(eintrag.zeit).strftime("%H:%M")
         person = self.verzeichnis.personen.get(eintrag.person_id or "")
@@ -585,7 +622,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         gewaehlt = (
             einst.post_melden if eintrag.art == g.POST else eintrag.art in einst.benachrichtigen_bei
         )
-        if not einst.benachrichtigen or not (gewaehlt or alarm):
+        if not (gewaehlt or alarm):
             return
         if eintrag.art == g.SCHLOSS and eintrag.aktion == g.VERRIEGELT:
             return  # Verriegeln ist der Normalfall, dazu keine Nachricht
@@ -615,7 +652,10 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
                     "authenticationRequired": True,
                 }
             ]
+        ohne_knopf = {k: v for k, v in daten.items() if k != "actions"}
         verfuegbar = self.notify_dienste()
+        if alarm and self.alarm_ohne_empfaenger():
+            _LOGGER.warning("Tür ohne Zugang geöffnet, aber kein gewähltes Handy ist erreichbar")
         for dienst in einst.benachrichtigen:
             if dienst not in verfuegbar:
                 continue
@@ -623,7 +663,11 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
                 await self.hass.services.async_call(
                     "notify",
                     dienst,
-                    {"title": titel, "message": text, "data": daten},
+                    {
+                        "title": titel,
+                        "message": text,
+                        "data": daten if await self._handy_darf_oeffnen(dienst) else ohne_knopf,
+                    },
                     blocking=True,
                 )
             except HomeAssistantError as err:
@@ -641,9 +685,44 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         if alt:
             _LOGGER.info("Öffnen aus alter Benachrichtigung ignoriert")
             return
-        await self.oeffnen(event.context)
+        try:
+            await self.oeffnen(event.context)
+        except HomeAssistantError as err:
+            _LOGGER.warning("Öffnen aus der Benachrichtigung nicht möglich: %s", err)
 
     # --- Öffnen über Home Assistant -------------------------------------------------
+
+    async def darf_oeffnen(self, benutzer_id: str | None) -> bool:
+        """Darf dieser HA-Benutzer die Tür über Portier öffnen oder entriegeln?"""
+        einst = self.verzeichnis.einstellungen
+        if einst.oeffnen_nur is None:
+            return True
+        user = await self.hass.auth.async_get_user(benutzer_id) if benutzer_id else None
+        return user is not None and user.is_active and einst.darf_oeffnen(user.id, user.is_admin)
+
+    async def _oeffnen_pruefen(self, context: Context | None) -> None:
+        if not await self.darf_oeffnen(context.user_id if context else None):
+            raise HomeAssistantError(translation_domain=DOMAIN, translation_key="nicht_erlaubt")
+
+    async def _handy_darf_oeffnen(self, dienst: str) -> bool:
+        """Gehört das Handy jemandem, der öffnen darf? Ein unbekanntes Handy bekommt den Knopf;
+        geprüft wird beim Drücken ohnehin."""
+        for eintrag in self.hass.config_entries.async_entries("mobile_app"):
+            name = eintrag.data.get("device_name")
+            if name and dienst == f"mobile_app_{slugify(name)}":
+                return await self.darf_oeffnen(eintrag.data.get("user_id"))
+        return True
+
+    async def benutzer(self) -> list[dict[str, Any]]:
+        """HA-Benutzer für die Auswahl im Panel."""
+        return sorted(
+            (
+                {"id": u.id, "name": u.name or "Ohne Namen", "admin": u.is_admin}
+                for u in await self.hass.auth.async_get_users()
+                if u.is_active and not u.system_generated
+            ),
+            key=lambda u: str(u["name"]).casefold(),
+        )
 
     @callback
     def _bei_summer(self, event: Event[EventStateChangedData]) -> None:
@@ -695,6 +774,8 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
     async def schloss_befehl(self, befehl: str, context: Context | None = None) -> None:
         """Verriegeln, entriegeln oder die Falle ziehen; im Protokoll mit dem Benutzer."""
         dienst, aktion = SCHLOSS_BEFEHLE[befehl]
+        if befehl != "verriegeln":
+            await self._oeffnen_pruefen(context)
         wer = None
         if context and context.user_id:
             user = await self.hass.auth.async_get_user(context.user_id)
@@ -839,6 +920,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
     async def oeffnen(self, context: Context | None = None, *, leise: bool = False) -> None:
         """Summer an. Normal mit der Haltedauer am ESP („Summer Dauer“), leise kurz über die
         ESPHome-Aktion „oeffnen“ mit eigener Dauer."""
+        await self._oeffnen_pruefen(context)
         if self.demo:
             return
         assert self.esp is not None
@@ -867,6 +949,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
     async def _aufraeumen(self, _jetzt: Any = None) -> None:
         """Alte Fotos löschen und abgelaufene Gäste aus dem Sensor nehmen."""
         jetzt = dt_util.now()
+        self._empfaenger_pruefen()
         alt = self.verzeichnis.aufraeumen(jetzt)
         await self._bilder_loeschen(alt)
         abgelaufen = self.verzeichnis.abgelaufene(jetzt.date())
@@ -923,6 +1006,8 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             "einstellungen": asdict(v.einstellungen),
             "anlernen": asdict(self.anlernen) if self.anlernen else None,
             "leise_moeglich": self.leise_moeglich,
+            "alarm_moeglich": self.alarm_moeglich,
+            "alarm_ohne_empfaenger": self.alarm_ohne_empfaenger(),
         }
 
 

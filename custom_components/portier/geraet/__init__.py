@@ -136,6 +136,15 @@ class Einstellungen:
     schloss_foto: str = "bewegung"
     post_melden: bool = True  # Benachrichtigung „Post ist da“
     leise_ms: int = 500  # Haltedauer des Summers beim leisen Öffnen
+    # Türkontakt: so viele Sekunden darf die Meldung von Finger oder Schloss nachkommen
+    tuer_nachlauf: int = 10
+    # Wer über Portier öffnen darf: IDs der HA-Benutzer, dazu immer Administratoren.
+    # None: alle Benutzer
+    oeffnen_nur: list[str] | None = None
+
+    def darf_oeffnen(self, benutzer_id: str | None, admin: bool) -> bool:
+        """Darf dieser Benutzer die Tür über Portier öffnen?"""
+        return self.oeffnen_nur is None or admin or benutzer_id in self.oeffnen_nur
 
 
 SCHLOSS_FOTO: tuple[str, ...] = ("bewegung", "sofort", "aus")

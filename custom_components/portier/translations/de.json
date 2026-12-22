@@ -105,8 +105,17 @@
     "schloss_ohne_oeffnen": {
       "message": "Dieses Schloss kann die Falle nicht ziehen."
     },
+    "nicht_erlaubt": {
+      "message": "Du darfst die Tür nicht über Portier öffnen. Ein Administrator kann das unter Sicherheit ändern."
+    },
     "kein_tueroeffner": {
       "message": "Am ESP gibt es keinen Schalter „Eingangstüre Summer“."
+    }
+  },
+  "issues": {
+    "kein_empfaenger": {
+      "title": "Alarm an der Haustür erreicht kein Handy",
+      "description": "Geht die Haustür bei verriegeltem Schloss ohne Zugang auf, schickt Portier einen Alarm. Zurzeit ist kein Handy dafür gewählt, oder die gewählten Handys gibt es in Home Assistant nicht mehr. Wähle im Panel „Portier“ unter Sicherheit → Benachrichtigungen mindestens ein Handy."
     }
   }
 }

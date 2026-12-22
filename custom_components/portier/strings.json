@@ -105,8 +105,17 @@
     "schloss_ohne_oeffnen": {
       "message": "This lock cannot unlatch."
     },
+    "nicht_erlaubt": {
+      "message": "You are not allowed to open the door with Portier. An administrator can change this under security."
+    },
     "kein_tueroeffner": {
       "message": "The ESP has no switch “Eingangstüre Summer”."
+    }
+  },
+  "issues": {
+    "kein_empfaenger": {
+      "title": "Front door alarm reaches no phone",
+      "description": "If the front door opens while the lock is locked and nobody was let in, Portier sends an alarm. Currently no phone is selected for it, or the selected phones no longer exist in Home Assistant. Select at least one phone in the “Portier” panel under Sicherheit → Benachrichtigungen."
     }
   }
 }

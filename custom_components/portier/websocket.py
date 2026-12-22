@@ -1,5 +1,5 @@
-"""Websocket-Befehle für das Panel. Verwalten dürfen nur Administratoren, öffnen und das
-Schloss bedienen alle."""
+"""Websocket-Befehle für das Panel. Verwalten dürfen nur Administratoren. Öffnen und
+entriegeln dürfen alle oder die ausgewählten Benutzer (prüft der Koordinator), verriegeln alle."""
 
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ def _mit_portier(
         except g.VerzeichnisFehler as err:
             connection.send_error(msg["id"], err.schluessel, err.schluessel)
         except HomeAssistantError as err:
-            connection.send_error(msg["id"], "ha_fehler", str(err))
+            connection.send_error(msg["id"], err.translation_key or "ha_fehler", str(err))
 
     return wrapper
 
@@ -56,7 +56,14 @@ async def ws_stand(
     msg: dict[str, Any],
     p: PortierCoordinator,
 ) -> None:
-    conn.send_result(msg["id"], p.stand())
+    stand = p.stand()
+    user = conn.user
+    stand["darf_oeffnen"] = await p.darf_oeffnen(user.id if user else None)
+    if user and user.is_admin:
+        stand["benutzer"] = await p.benutzer()
+    else:
+        del stand["einstellungen"]["oeffnen_nur"]
+    conn.send_result(msg["id"], stand)
 
 
 @websocket_api.websocket_command({probatio.Required("type"): "portier/abonnieren"})
@@ -248,6 +255,8 @@ async def ws_anlernen_abbrechen(
         probatio.Optional("schloss_foto"): probatio.In(g.SCHLOSS_FOTO),
         probatio.Optional("post_melden"): bool,
         probatio.Optional("leise_ms"): probatio.All(int, probatio.Range(min=100, max=2000)),
+        probatio.Optional("tuer_nachlauf"): probatio.All(int, probatio.Range(min=5, max=120)),
+        probatio.Optional("oeffnen_nur"): probatio.Any([str], None),
     }
 )
 @websocket_api.require_admin
@@ -275,7 +284,13 @@ async def ws_einstellungen(
         e.post_melden = msg["post_melden"]
     if "leise_ms" in msg:
         e.leise_ms = msg["leise_ms"]
-    p.geaendert()
+    if "tuer_nachlauf" in msg:
+        e.tuer_nachlauf = msg["tuer_nachlauf"]
+    if "oeffnen_nur" in msg:
+        nur = msg["oeffnen_nur"]
+        bekannt = {b["id"] for b in await p.benutzer()}
+        e.oeffnen_nur = None if nur is None else [b for b in dict.fromkeys(nur) if b in bekannt]
+    p.einstellungen_geaendert()
     conn.send_result(msg["id"])
 
 

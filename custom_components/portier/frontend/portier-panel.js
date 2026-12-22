@@ -376,6 +376,7 @@ class PortierPanel extends HTMLElement {
       finger_belegt: "Dieser Finger ist bei der Person schon angelernt.",
       finger_unbekannt: "Dieser Finger gehört keiner Person mehr.",
       name_fehlt: "Bitte einen Namen eingeben.",
+      nicht_erlaubt: "Du darfst die Tür nicht über Portier öffnen.",
       unauthorized: "Dafür sind Administratorrechte nötig.",
     };
     this._melden(texte[err?.code] || err?.message || "Das hat nicht geklappt.");
@@ -489,7 +490,8 @@ class PortierPanel extends HTMLElement {
   // Türschloss (Nuki): Zustand, Türkontakt, Batterie und Bedienung. Verriegeln mit einem
   // Tipp, Entriegeln und Falle ziehen nur mit Gedrückthalten, wie der Türsummer.
   _schlossKarte() {
-    const sch = this._stand.schloss;
+    const s = this._stand;
+    const sch = s.schloss;
     if (!sch) return "";
     const st = this._status();
     const z = schlossZustand(st.schloss, st.tuer);
@@ -499,7 +501,8 @@ class PortierPanel extends HTMLElement {
       : Number.isFinite(parseFloat(st.schlossBatterie)) ? `Batterie ${Math.round(parseFloat(st.schlossBatterie))} %` : null;
     const neben = [z.tuer, batterie, sch.demo_zustand ? "Demo" : null].filter(Boolean).join(" · ");
     const kann = z.erreichbar;
-    const rund = (wert, ic, text) => `<button class="halten" data-halten="${wert}" data-text="${text}" ${kann ? "" : "disabled"} aria-label="Gedrückt halten: ${text}">
+    const darf = s.darf_oeffnen !== false;
+    const rund = (wert, ic, text) => `<button class="halten" data-halten="${wert}" data-text="${text}" ${kann && darf ? "" : "disabled"} aria-label="Gedrückt halten: ${text}">
         <svg class="ring" viewBox="0 0 84 84" fill="none" aria-hidden="true"><circle cx="42" cy="42" r="39" stroke="var(--ds-surface-3)" stroke-width="3"/><circle class="fort" cx="42" cy="42" r="39" stroke="var(--ds-gold)" stroke-width="3" stroke-linecap="round" transform="rotate(-90 42 42)"/></svg>
         ${icon(ic)}<small>${text}</small></button>`;
     return `<section class="karte geraet" style="margin-top:10px" aria-label="Türschloss">
@@ -514,10 +517,10 @@ class PortierPanel extends HTMLElement {
 
   _haltenKnopf() {
     const s = this._stand;
-    const kann = s.demo || (s.entitaeten.tueroeffner && this._status().online !== false);
+    const kann = s.darf_oeffnen !== false && (s.demo || s.entitaeten.tueroeffner && this._status().online !== false);
     return `<button class="halten" data-halten ${kann ? "" : "disabled"} aria-label="Gedrückt halten zum Öffnen">
         <svg class="ring" viewBox="0 0 84 84" fill="none" aria-hidden="true"><circle cx="42" cy="42" r="39" stroke="var(--ds-surface-3)" stroke-width="3"/><circle class="fort" cx="42" cy="42" r="39" stroke="var(--ds-gold)" stroke-width="3" stroke-linecap="round" transform="rotate(-90 42 42)"/></svg>
-        ${icon("tuer")}<small>Halten</small></button>`;
+        ${icon("tuer")}<small>${s.darf_oeffnen === false ? "Gesperrt" : "Halten"}</small></button>`;
   }
 
   _klingel() {
@@ -594,6 +597,9 @@ class PortierPanel extends HTMLElement {
     const st = this._status();
     const zeigen = (rolle) => !!s.entitaeten[rolle];
     let html = `<h1 class="titel">Sicherheit</h1><p class="unter">${s.demo ? "Demo ohne ESP" : esc(s.geraet)}</p>`;
+    if (s.alarm_ohne_empfaenger) {
+      html += `<p class="hinweis" role="alert" style="margin-top:16px;color:var(--ds-error)">Kein Handy für den Alarm gewählt. Geht die Tür bei verriegeltem Schloss ohne Zugang auf, erfährt es niemand. ${this._admin ? "Unten bei Benachrichtigungen mindestens ein Handy wählen." : "Ein Administrator kann hier ein Handy wählen."}</p>`;
+    }
     if (zeigen("aktiv")) {
       html += `<label class="karte abschnitt" style="display:flex;align-items:center;gap:14px;margin-top:16px"><span style="flex:1"><h3>Fingerabdruck aktiv</h3><span class="leise" style="display:block;margin-top:4px;font-size:13px;line-height:1.35">Ausgeschaltet öffnet die Tür nur noch über Home Assistant.</span></span>
         <input type="checkbox" role="switch" class="schalter" data-aktion="aktiv" ${st.aktiv ? "checked" : ""} ${this._admin ? "" : "disabled"}></label>`;
@@ -630,7 +636,9 @@ class PortierPanel extends HTMLElement {
         <select data-aktion="aufbewahrung" aria-label="Aufbewahrung" ${this._admin ? "" : "disabled"}>${tage.map((t) => `<option value="${t}" ${s.einstellungen.aufbewahrung_tage === t ? "selected" : ""}>${t} Tage</option>`).join("")}</select></div>` : ""}
     </section>`;
     html += this._summer();
+    html += this._oeffnenDuerfen();
     html += this._nachrichten();
+    html += this._nachlauf();
     return html;
   }
 
@@ -660,6 +668,29 @@ class PortierPanel extends HTMLElement {
       html += '<p class="leise" style="margin:0;padding:12px 0;font-size:12px;line-height:1.4">Für einstellbare Haltedauer und leises Öffnen die ESPHome-Konfiguration aus dem Repo neu flashen (Zahl „Summer Dauer“, Aktion „oeffnen“).</p>';
     }
     return html + "</section>";
+  }
+
+  // Wer über Portier öffnen und entriegeln darf (nur für Administratoren sichtbar)
+  _oeffnenDuerfen() {
+    const s = this._stand;
+    if (!this._admin || !s.benutzer) return "";
+    const nur = s.einstellungen.oeffnen_nur;
+    const chip = (aktion, wert, name, an, fest) => `<button class="chip wahl ${an ? "an" : ""}" aria-pressed="${an}" data-aktion="${aktion}" data-wert="${esc(wert)}" ${fest ? "disabled" : ""}>${an ? icon("haken", 14) : ""}${esc(name)}</button>`;
+    return `<section class="karte abschnitt" aria-label="Öffnen dürfen"><h3>Öffnen dürfen</h3>
+      <p class="leise" style="margin:4px 0 0;font-size:13px;line-height:1.4">Gilt für Öffnen und Entriegeln im Panel und in Benachrichtigungen. Verriegeln dürfen alle, Finger sind nicht betroffen.</p>
+      <div class="chips" style="margin-top:12px;gap:6px">${chip("oeffnen-alle", "", "Alle Benutzer", nur == null)}${chip("oeffnen-auswahl", "", "Nur ausgewählte", nur != null)}</div>
+      ${nur == null ? "" : `<div class="chips" style="margin-top:12px;gap:6px">${s.benutzer.map((b) => chip("oeffnen-benutzer", b.id, b.admin ? `${b.name} (Admin)` : b.name, b.admin || nur.includes(b.id), b.admin)).join("")}</div>
+      <p class="leise" style="margin:12px 0 0;font-size:12px;line-height:1.4">Administratoren dürfen immer. Portier kann nicht verhindern, dass jemand Summer oder Schloss außerhalb von Portier schaltet, etwa auf einem Dashboard.</p>`}</section>`;
+  }
+
+  // Wie lange die Meldung von Finger oder Schloss nach dem Öffnen der Tür noch zählt
+  _nachlauf() {
+    const s = this._stand;
+    if (!s.tuerkontakt) return "";
+    const jetzt = s.einstellungen.tuer_nachlauf;
+    const werte = [...new Set([5, 10, 20, 30, 45, 60, 90, 120, jetzt])].sort((a, b) => a - b);
+    return `<section class="karte zeilen" style="margin-top:10px" aria-label="Türkontakt"><div class="zeile"><span><span style="display:block">Auf das Schloss warten</span><span class="leise" style="font-size:12px;line-height:1.4">So lange nach dem Öffnen darf die Meldung von Finger oder Schloss noch kommen.${s.alarm_moeglich ? " Bei Fehlalarmen erhöhen; der Alarm kommt dann entsprechend später." : ""}</span></span>
+      <select data-aktion="tuer-nachlauf" aria-label="Auf das Schloss warten" ${this._admin ? "" : "disabled"}>${werte.map((x) => `<option value="${x}" ${x === jetzt ? "selected" : ""}>${x} s</option>`).join("")}</select></div></section>`;
   }
 
   _schlossFoto() {
@@ -731,7 +762,7 @@ class PortierPanel extends HTMLElement {
       ${e.bilder > 1 ? `<div class="serie" role="group" aria-label="Fotoserie">${Array.from({ length: e.bilder }, (_, i) =>
         `<button class="${i === n ? "an" : ""}" data-aktion="serie" data-wert="${i}" aria-label="Foto ${i + 1}" aria-pressed="${i === n}"><img data-bild="${bildId}${i ? `_${i}` : ""}" alt=""></button>`).join("")}</div>` : ""}
       <h1 class="titel" style="margin-top:20px;font-size:24px${b.ton === "warn" ? ";color:var(--ds-error)" : ""}">${esc(b.titel)}</h1><p class="unter" style="font-size:14px">${esc(b.unter)}${e.konfidenz ? ` · Übereinstimmung ${e.konfidenz}` : ""}</p>`;
-    if (e.art === "klingel" && !geoeffnetNach(e, this._stand.ereignisse) && Date.now() - new Date(e.zeit) < 10 * 60 * 1000) {
+    if (e.art === "klingel" && this._stand.darf_oeffnen !== false && !geoeffnetNach(e, this._stand.ereignisse) && Date.now() - new Date(e.zeit) < 10 * 60 * 1000) {
       html += `<section class="karte detail-oeffnen">${this._haltenKnopf()}<span><span style="display:block;font-size:16px;font-weight:500">Noch jemand da?</span><span class="leise" style="font-size:13px">Gedrückt halten öffnet die Tür.</span></span></section>`;
     }
     if (e.versuche.length > 1) {
@@ -916,6 +947,16 @@ class PortierPanel extends HTMLElement {
         this._zeichnen(); break;
       case "post-melden":
         await this._ws({ type: "portier/einstellungen", post_melden: !this._stand.einstellungen.post_melden }); break;
+      case "oeffnen-alle":
+        await this._ws({ type: "portier/einstellungen", oeffnen_nur: null }); break;
+      case "oeffnen-auswahl":
+        if (this._stand.einstellungen.oeffnen_nur == null) await this._ws({ type: "portier/einstellungen", oeffnen_nur: [] });
+        break;
+      case "oeffnen-benutzer": {
+        const alt = this._stand.einstellungen.oeffnen_nur || [];
+        await this._ws({ type: "portier/einstellungen", oeffnen_nur: alt.includes(wert) ? alt.filter((x) => x !== wert) : [...alt, wert] });
+        break;
+      }
       case "schloss-foto":
         await this._ws({ type: "portier/einstellungen", schloss_foto: wert }); break;
       case "entsperren":
@@ -937,6 +978,8 @@ class PortierPanel extends HTMLElement {
       await this._hass.callService("number", "set_value", { entity_id: this._stand.entitaeten.summer_dauer, value: Number(e.target.value) });
     } else if (aktion === "leise-dauer") {
       await this._ws({ type: "portier/einstellungen", leise_ms: Number(e.target.value) });
+    } else if (aktion === "tuer-nachlauf") {
+      await this._ws({ type: "portier/einstellungen", tuer_nachlauf: Number(e.target.value) });
     } else if (aktion === "aufbewahrung") {
       await this._ws({ type: "portier/einstellungen", aufbewahrung_tage: Number(e.target.value) });
     }

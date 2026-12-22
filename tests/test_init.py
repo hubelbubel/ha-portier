@@ -382,3 +382,64 @@ async def test_leise_oeffnen_mit_kurzer_dauer(
     assert len(esp.aufrufe["switch"]) == 1
     await ws.send_json_auto_id({"type": "portier/einstellungen", "leise_ms": 50})
     assert not (await ws.receive_json())["success"]
+
+
+async def test_oeffnen_nur_fuer_ausgewaehlte_benutzer(
+    hass: HomeAssistant,
+    loaded: MockConfigEntry,
+    esp: Esp,
+    hass_ws_client,
+    hass_read_only_access_token,
+) -> None:
+    admin = await hass_ws_client(hass)
+    gast = await hass_ws_client(hass, hass_read_only_access_token)
+
+    async def senden(ws, **nachricht):
+        await ws.send_json_auto_id(nachricht)
+        return await ws.receive_json()
+
+    # Ab Werk wie bisher: alle
+    assert (await senden(gast, type="portier/oeffnen"))["success"]
+    stand = (await senden(gast, type="portier/stand"))["result"]
+    assert stand["darf_oeffnen"] is True
+    assert "benutzer" not in stand and "oeffnen_nur" not in stand["einstellungen"]
+    # Nur ausgewählte, noch niemand gewählt: nur Administratoren
+    assert not (await senden(gast, type="portier/einstellungen", oeffnen_nur=None))["success"]
+    assert (await senden(admin, type="portier/einstellungen", oeffnen_nur=["gibtsnicht"]))["success"]
+    assert portier(loaded).verzeichnis.einstellungen.oeffnen_nur == []
+    antwort = await senden(gast, type="portier/oeffnen")
+    assert not antwort["success"]
+    assert antwort["error"]["code"] == "nicht_erlaubt"
+    assert not (await senden(gast, type="portier/oeffnen", leise=True))["success"]
+    assert (await senden(gast, type="portier/stand"))["result"]["darf_oeffnen"] is False
+    assert (await senden(admin, type="portier/oeffnen"))["success"]
+    stand = (await senden(admin, type="portier/stand"))["result"]
+    (gast_id,) = [b["id"] for b in stand["benutzer"] if not b["admin"]]
+    # Ausgewählt
+    assert (await senden(admin, type="portier/einstellungen", oeffnen_nur=[gast_id]))["success"]
+    assert (await senden(gast, type="portier/oeffnen"))["success"]
+    assert len(esp.aufrufe["switch"]) == 3
+    assert esp.aufrufe["oeffnen"] == []
+
+
+async def test_knopf_in_der_nachricht_nur_fuer_ausgewaehlte(
+    hass: HomeAssistant, loaded: MockConfigEntry, esp: Esp, hass_admin_user, hass_read_only_user
+) -> None:
+    p = portier(loaded)
+    nachrichten = {}
+    for user, handy in ((hass_admin_user, "Handy Admin"), (hass_read_only_user, "Handy Gast")):
+        MockConfigEntry(domain="mobile_app", data={"device_name": handy, "user_id": user.id}).add_to_hass(hass)
+        dienst = "mobile_app_" + handy.lower().replace(" ", "_")
+        nachrichten[user.id] = async_mock_service(hass, "notify", dienst)
+        p.verzeichnis.einstellungen.benachrichtigen.append(dienst)
+    p.verzeichnis.einstellungen.oeffnen_nur = []
+    with patch("custom_components.portier.coordinator.async_get_image", AsyncMock(return_value=BILD)):
+        esp.setzen(hass, "klingel", "2026-12-15T08:01:00+00:00", event_type="ring")
+        await hass.async_block_till_done()
+    aktion = nachrichten[hass_admin_user.id][0].data["data"]["actions"][0]["action"]
+    assert "actions" not in nachrichten[hass_read_only_user.id][0].data["data"]
+    # Auch ein Knopf aus einer älteren Nachricht öffnet dann nicht mehr
+    for user, anzahl in ((hass_read_only_user, 0), (hass_admin_user, 1)):
+        hass.bus.async_fire("mobile_app_notification_action", {"action": aktion}, context=Context(user_id=user.id))
+        await hass.async_block_till_done()
+        assert len(esp.aufrufe["switch"]) == anzahl

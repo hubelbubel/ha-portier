@@ -1,5 +1,11 @@
 # Änderungen
 
+## 0.7.0 – 22.12.2026
+
+- Neu unter Sicherheit: „Öffnen dürfen“. Administratoren wählen, welche Benutzer von Home Assistant die Tür über Portier öffnen und entriegeln dürfen. Ohne Auswahl dürfen es weiter alle. Wer nicht darf, bekommt beim Klingeln auch keinen Knopf „Tür öffnen“. Dashboards und Schalter außerhalb von Portier sind davon nicht betroffen.
+- Neu unter Sicherheit: „Auf das Schloss warten“, 5 bis 120 Sekunden (bisher fest 10). Meldet das Schloss das Entriegeln spät, gibt es mit einer längeren Wartezeit keinen Fehlalarm mehr. Ein echter Alarm kommt dann entsprechend später.
+- Ist für den Alarm „Tür ohne Zugang geöffnet“ kein Handy gewählt oder keines davon mehr da, warnt Portier im Panel und unter Einstellungen → Reparaturen.
+
 ## 0.6.2 – 22.12.2026
 
 - Die Diagnose-Datei reicht jetzt für eine Fehlersuche ohne Rückfragen: mit allen Entitäten von ESP, Schloss, Tür- und Briefkastenkontakt. Namen sind darin durch „Person 1“ und „Benutzer 1“ ersetzt.

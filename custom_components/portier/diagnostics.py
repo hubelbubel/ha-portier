@@ -27,6 +27,7 @@ async def async_get_config_entry_diagnostics(
         stand = coordinator.stand()
         esp = coordinator.esp
         gewaehlt = stand["einstellungen"]["benachrichtigen"]
+        nur = stand["einstellungen"].pop("oeffnen_nur")
         dienste = hass.services.async_services_for_domain("notify")
         return {
             "geraet": stand["geraet"],
@@ -47,6 +48,8 @@ async def async_get_config_entry_diagnostics(
             "anlernen": stand["anlernen"],
             "ereignisse": stand["ereignisse"][:EREIGNISSE],
             "einstellungen": stand["einstellungen"],
+            "alarm_ohne_empfaenger": stand["alarm_ohne_empfaenger"],
+            "oeffnen_duerfen": "alle" if nur is None else f"{len(nur)} gewählt und Administratoren",
             "handys": {
                 "gewaehlt": len(gewaehlt),
                 "vorhanden": sum(d.removeprefix("notify.") in dienste for d in gewaehlt),

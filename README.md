@@ -15,6 +15,7 @@ Portier arbeitet mit einem selbstgebauten Fingerabdruck-Öffner: ESP32 mit Grow-
 | Klingel | Eigener Verlauf als Fotogalerie; zu jedem Klingeln eine Serie aus 3 Fotos (sofort, nach 2 s und 5 s) und ob danach geöffnet wurde |
 | Benachrichtigungen | An die Home-Assistant-App, mit Foto; beim Klingeln mit Knopf „Tür öffnen“ (iPhone: nur nach Face ID, 10 Minuten gültig) |
 | Öffnen über HA | Wird die Tür über App, Dashboard, Panel oder Benachrichtigung geöffnet, steht es mit dem Namen des HA-Benutzers im Protokoll |
+| Wer öffnen darf | Alle HA-Benutzer (Standard) oder nur ausgewählte, siehe [Öffnen dürfen](#öffnen-dürfen) |
 | Öffnen | Knopf „Gedrückt halten“ (1,2 s) im Panel, damit nichts versehentlich aufgeht |
 | Personen | Namen zu den Finger-IDs des Sensors, Hand-Diagramm je Person, Gäste mit Ablaufdatum |
 | Anlernen | Finger auf der Hand antippen, auflegen, Fortschritt live im Panel; Portier sucht die freie ID selbst |
@@ -100,15 +101,37 @@ Portier liest die `lock`-Entität des Schlosses und sucht am selben Gerät den T
 
 Bei „Wenn jemand da ist“ kommt die Nachricht gleich beim Entriegeln, das Foto steht danach im Protokoll.
 
+## Öffnen dürfen
+
+Ein Administrator stellt unter Sicherheit ein, wer über Portier öffnen darf:
+
+| Einstellung | Öffnen und Entriegeln im Panel, „Tür öffnen“ in der Benachrichtigung | Verriegeln |
+|---|---|---|
+| Alle Benutzer (Standard) | jeder angemeldete HA-Benutzer | jeder |
+| Nur ausgewählte | die gewählten Benutzer und immer Administratoren | jeder |
+
+Wer nicht öffnen darf, bekommt in der Benachrichtigung keinen Knopf „Tür öffnen“; ein Versuch wird abgelehnt. Finger am Sensor sind davon nicht betroffen.
+
+**Grenze:** Das gilt nur für Portier. Home Assistant selbst kennt keine Rechte je Entität in der Oberfläche: Wer sich dort anmelden kann, kann den Schalter „Eingangstüre Summer“ oder das Schloss weiter über ein Dashboard, die Suche oder die App schalten. Wem du das nicht zutraust, dem gib kein Konto in Home Assistant.
+
 ## Türkontakt
 
-Geht die Tür auf (Kontakt von `off` nach `on`), sucht Portier den neuesten Zugang davor und ordnet das Öffnen ein. Das Foto entsteht sofort, Bewertung, Event und Nachricht 10 Sekunden später: So lange darf die Meldung von Finger oder Schloss noch nachkommen.
+Geht die Tür auf (Kontakt von `off` nach `on`), sucht Portier den neuesten Zugang davor und ordnet das Öffnen ein. Das Foto entsteht sofort, Bewertung, Event und Nachricht erst nach der Wartezeit: So lange darf die Meldung von Finger oder Schloss noch nachkommen.
+
+| Wartezeit („Auf das Schloss warten“, unter Sicherheit) | Wert |
+|---|---|
+| Standard | 10 s |
+| Bereich | 5–120 s |
+| Wann erhöhen | das Schloss meldet später, erkennbar an einem Alarm und direkt danach „Entriegelt“ im Protokoll |
+| Folge | ein echter Alarm kommt um dieselbe Zeit später |
 
 | Bewertung | Bedingung | Protokoll | Foto | Nachricht |
 |---|---|---|---|---|
 | In Ordnung | in den 3 Minuten davor Finger, Summer oder Öffnen über HA, oder Schloss entriegelt bzw. Falle gezogen | „Tür geöffnet – nach Zugang von …“ | wenn „Tür geöffnet“ bei den Fotos gewählt | wenn „Tür geöffnet“ gewählt |
 | Ohne Zugang | nichts davor, Schloss nicht verriegelt (meist von innen) | „Tür geöffnet – ohne Zugang davor, wohl von innen“ | ja | wenn „Tür geöffnet“ gewählt |
 | Alarm | nichts davor und Schloss verriegelt | „Tür ohne Zugang geöffnet“, rot | ja | immer an alle gewählten Handys, als kritische Mitteilung (iPhone) bzw. Alarmkanal (Android) |
+
+Ist kein Handy gewählt oder keines der gewählten mehr in Home Assistant, erreicht der Alarm niemanden. Portier warnt dann unter Sicherheit und in Home Assistant unter Einstellungen → Reparaturen (geprüft beim Start, bei jeder Änderung der Einstellungen und stündlich).
 
 Ohne Türschloss gibt es keinen Alarm, denn Portier kann dann „von innen“ und „von außen ohne Zugang“ nicht unterscheiden. Ein Schlüssel im Zylinder meldet sich nicht: Wer die verriegelte Tür mit dem Schlüssel öffnet, löst den Alarm aus. Schließt die Tür, steht die Dauer am Eintrag. Event `event.portier_ereignis` mit Typ `tuer` und Attribut `bewertung` (`ok`, `ohne_zugang`, `einbruch`) für eigene Automationen.
 
@@ -182,4 +205,4 @@ Geschwärzt sind IP- und MAC-Adressen, Zugangsdaten, E-Mail-Adressen und Standor
 
 ## Stand
 
-Version 0.6.2.
+Version 0.7.0.

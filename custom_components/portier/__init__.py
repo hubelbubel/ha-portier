@@ -9,7 +9,7 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryNotReady
-from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import config_validation as cv, issue_registry as ir
 from homeassistant.helpers.typing import ConfigType
 
 from . import websocket
@@ -23,6 +23,7 @@ from .const import (
     CONF_MOTION,
     DEMO,
     DOMAIN,
+    ISSUE_KEIN_EMPFAENGER,
     PANEL_URL,
     STATIC_URL,
     VERSION,
@@ -82,3 +83,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: PortierConfigEntry) -> 
     ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
     await entry.runtime_data.async_beenden()
     return ok
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: PortierConfigEntry) -> None:
+    """Der Hinweis auf fehlende Handys gehört zum Eintrag. Beim Neuladen bleibt er, sonst
+    vergäße Home Assistant, dass der Nutzer ihn ignoriert hat."""
+    ir.async_delete_issue(hass, DOMAIN, ISSUE_KEIN_EMPFAENGER)

@@ -130,10 +130,24 @@ EXCEPTIONS: dict[str, T] = {
         "Dieses Schloss kann die Falle nicht ziehen.",
         "This lock cannot unlatch.",
     ),
+    "nicht_erlaubt": (
+        "Du darfst die Tür nicht über Portier öffnen. Ein Administrator kann das unter Sicherheit ändern.",
+        "You are not allowed to open the door with Portier. An administrator can change this under security.",
+    ),
     "kein_tueroeffner": (
         "Am ESP gibt es keinen Schalter „Eingangstüre Summer“.",
         "The ESP has no switch “Eingangstüre Summer”.",
     ),
+}
+
+ISSUES: dict[str, dict[str, T]] = {
+    "kein_empfaenger": {
+        "title": ("Alarm an der Haustür erreicht kein Handy", "Front door alarm reaches no phone"),
+        "description": (
+            "Geht die Haustür bei verriegeltem Schloss ohne Zugang auf, schickt Portier einen Alarm. Zurzeit ist kein Handy dafür gewählt, oder die gewählten Handys gibt es in Home Assistant nicht mehr. Wähle im Panel „Portier“ unter Sicherheit → Benachrichtigungen mindestens ein Handy.",
+            "If the front door opens while the lock is locked and nobody was let in, Portier sends an alarm. Currently no phone is selected for it, or the selected phones no longer exist in Home Assistant. Select at least one phone in the “Portier” panel under Sicherheit → Benachrichtigungen.",
+        ),
+    },
 }
 
 
@@ -162,6 +176,7 @@ def build(lang: int) -> dict[str, Any]:
         "device": {k: {"name": v[lang]} for k, v in DEVICE.items()},
         "entity": entity,
         "exceptions": {k: {"message": v[lang]} for k, v in EXCEPTIONS.items()},
+        "issues": pick(ISSUES, lang),
     }
 
 

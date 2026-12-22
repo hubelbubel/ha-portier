@@ -7,7 +7,7 @@ Home-Assistant-Integration (Domain `portier`, per HACS installierbar). Entstande
 - `geraet/`: Verzeichnis (Personen, Finger-IDs, Protokoll) ohne HA-Importe.
 - `coordinator.py`: hört auf die ESPHome-Entitäten, legt Ereignisse an, Fotos, Anlernen über den Statustext „Anlernen ID x: Scan n ok“ / „Finger x angelernt“.
 - `schloss.py` + `geraet.SchlossVerfolger`: Türschloss (Nuki) als beliebige `lock`-Entität; Türkontakt und Batterie am selben Gerät. Foto beim Entriegeln erst bei Bewegungsmelder/Türkontakt (Auto-Unlock). Demo hat ein nachgebautes Schloss.
-- Türkontakt (`door_contact`, sonst der des Schlosses): `Verzeichnis.tuer_geoeffnet` bewertet jedes Öffnen (ok / ohne_zugang / einbruch bei verriegeltem Schloss), 10 s Nachlauf für verspätete Meldungen, Alarm als kritische Mitteilung.
+- Türkontakt (`door_contact`, sonst der des Schlosses): `Verzeichnis.tuer_geoeffnet` bewertet jedes Öffnen (ok / ohne_zugang / einbruch bei verriegeltem Schloss), `tuer_nachlauf` (5–120 s, Standard 10) für verspätete Meldungen, Alarm als kritische Mitteilung.
 - `esp.py`: findet die Entitäten am ESP über ihre ESPHome-Namen (`ROLLEN` in `const.py`). Namen in `esphome/portier-tuer.yaml` und `ROLLEN` gehören zusammen.
 - `websocket.py`, `bild.py`, `frontend/`: Panel ohne Build-Schritt; reine Funktionen in `frontend/logik.js` mit Node-Tests.
 - `esphome/`: Konfiguration für Nachbauer, nur `!secret`-Verweise, nie echte Zugangsdaten.

@@ -10,6 +10,7 @@ from homeassistant.components.camera import Image
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.helpers import device_registry as dr
+from homeassistant.util import dt as dt_util
 import pytest
 from pytest_homeassistant_custom_component.common import (
     MockConfigEntry,
@@ -214,10 +215,17 @@ async def test_demo_und_entladen(hass: HomeAssistant) -> None:
 
 
 async def test_diagnose_ohne_namen(hass: HomeAssistant, loaded: MockConfigEntry, hass_client) -> None:
-    portier(loaded).verzeichnis.person_speichern("Geheimer Name")
+    koordinator = portier(loaded)
+    koordinator.verzeichnis.person_speichern("Geheimer Name")
+    koordinator.verzeichnis.ereignis("schloss", dt_util.now(), quelle="ha", wer="Oma Erna", aktion="entriegelt")
+    koordinator.geaendert()
+    await hass.async_block_till_done()
     result = await get_diagnostics_for_config_entry(hass, hass_client, loaded)
-    assert "Geheimer Name" not in str(result)
-    assert result["aktionen"]["enroll"] == "esp32_eingangstuere_enroll"
+    assert not [k for k, v in result.items() if isinstance(v, dict) and "fehler" in v]
+    assert "Geheimer" not in str(result)
+    assert "Erna" not in str(result)
+    assert result["portier"]["personen"][-1]["name"].startswith("Person ")
+    assert result["portier"]["aktionen"]["enroll"] == "esp32_eingangstuere_enroll"
 
 
 async def test_klingel_immer_mit_fotoserie_und_nachricht(

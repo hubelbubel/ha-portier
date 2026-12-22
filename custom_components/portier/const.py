@@ -6,7 +6,7 @@ from datetime import timedelta
 from typing import Final
 
 DOMAIN: Final = "portier"
-VERSION: Final = "0.6.1"
+VERSION: Final = "0.6.2"
 
 CONF_DEVICE: Final = "device_id"
 CONF_CAMERA: Final = "camera"

@@ -1,4 +1,8 @@
-"""Diagnose-Download: Zuordnung der Entitäten, Personen ohne Namen, letzte Ereignisse."""
+"""Diagnose-Download: Zuordnung der Entitäten, Schloss, Tür, letzte Ereignisse.
+
+Namen von Personen und Benutzern sind überall ersetzt, auch in Zuständen, Verlauf und Protokoll:
+Sie heißen dort „Person 1“ und „Benutzer 1“.
+"""
 
 from __future__ import annotations
 
@@ -6,52 +10,83 @@ from typing import Any
 
 from homeassistant.core import HomeAssistant
 
+from .const import CONF_DEVICE, ROLLEN, VERSION
 from .coordinator import PortierConfigEntry
+from .diagnose import async_diagnose, geraete_entitaeten, nachbarn
+
+EREIGNISSE = 100
 
 
 async def async_get_config_entry_diagnostics(
     hass: HomeAssistant, entry: PortierConfigEntry
 ) -> dict[str, Any]:
-    stand = entry.runtime_data.stand()
-    return {
-        "entry": dict(entry.data),
-        "geraet": stand["geraet"],
-        "entitaeten": stand["entitaeten"],
-        "aktionen": entry.runtime_data.esp.aktionen if entry.runtime_data.esp else {},
-        "kapazitaet": stand["kapazitaet"],
-        "schloss": stand["schloss"],
-        "tuerkontakt": _zustand(hass, entry.runtime_data.kontakt),
-        "briefkasten": _zustand(hass, entry.runtime_data.briefkasten),
-        "schloss_zustand": _zustand(hass, entry.runtime_data.schloss),
-        "personen": [
-            {"id": p["id"], "finger": p["finger"], "gueltig_bis": p["gueltig_bis"]}
-            for p in stand["personen"]
-        ],
-        "ohne_namen": stand["ohne_namen"],
-        "ereignisse": [
-            {
-                k: e[k]
-                for k in (
-                    "zeit",
-                    "art",
-                    "finger_id",
-                    "konfidenz",
-                    "bild",
-                    "aktion",
-                    "quelle",
-                    "bewertung",
-                    "dauer",
-                )
-            }
-            for e in stand["ereignisse"][:50]
-        ],
-        "einstellungen": stand["einstellungen"],
-    }
+    """Alles für Fragen zu Tür, Finger und Schloss, ohne Namen."""
+
+    def portier() -> dict[str, Any]:
+        coordinator = entry.runtime_data
+        stand = coordinator.stand()
+        esp = coordinator.esp
+        gewaehlt = stand["einstellungen"]["benachrichtigen"]
+        dienste = hass.services.async_services_for_domain("notify")
+        return {
+            "geraet": stand["geraet"],
+            "entitaeten": stand["entitaeten"],
+            "rollen_fehlen": sorted(set(ROLLEN) - set(stand["entitaeten"])),
+            "aktionen": esp.aktionen if esp else {},
+            "kapazitaet": stand["kapazitaet"],
+            "leise_moeglich": stand["leise_moeglich"],
+            "schloss": stand["schloss"],
+            "schloss_zubehoer": coordinator.schloss_zubehoer,
+            "tuerkontakt": coordinator.kontakt,
+            "briefkasten": coordinator.briefkasten,
+            "kamera": coordinator.kamera,
+            "bewegung": coordinator.bewegung,
+            "personen": stand["personen"],
+            "ohne_namen": stand["ohne_namen"],
+            "fehlversuche": stand["fehlversuche"],
+            "anlernen": stand["anlernen"],
+            "ereignisse": stand["ereignisse"][:EREIGNISSE],
+            "einstellungen": stand["einstellungen"],
+            "handys": {
+                "gewaehlt": len(gewaehlt),
+                "vorhanden": sum(d.removeprefix("notify.") in dienste for d in gewaehlt),
+            },
+        }
+
+    def quellen() -> list[str | None]:
+        coordinator = entry.runtime_data
+        an_der_tuer = [coordinator.schloss, coordinator.kontakt, coordinator.briefkasten]
+        return [
+            *(coordinator.esp.entitaeten.values() if coordinator.esp else ()),
+            *an_der_tuer,
+            coordinator.bewegung,
+            *nachbarn(hass, an_der_tuer),
+            *geraete_entitaeten(hass, entry.data.get(CONF_DEVICE)),
+        ]
+
+    return await async_diagnose(
+        hass,
+        entry,
+        VERSION,
+        {"portier": portier},
+        quellen=quellen,
+        protokoll=("esphome", "nuki"),
+        ersetzen=_namen(hass, entry),
+        geheim=("benachrichtigen", "changed_by"),
+    )
 
 
-def _zustand(hass: HomeAssistant, entity_id: str | None) -> dict[str, Any] | None:
-    """Zustand und Attribute des Schlosses, damit sich Nuki-Varianten nachbauen lassen."""
-    zustand = hass.states.get(entity_id) if entity_id else None
-    if zustand is None:
-        return None
-    return {"state": zustand.state, "attributes": dict(zustand.attributes)}
+def _namen(hass: HomeAssistant, entry: PortierConfigEntry) -> dict[str, str]:
+    """Namen → Platzhalter: Personen in Portier, Bewohner und wer im Protokoll steht."""
+    personen: list[str] = []
+    benutzer = [s.name for s in hass.states.async_all("person")]
+    if (coordinator := getattr(entry, "runtime_data", None)) is not None:
+        personen = [p.name for p in coordinator.verzeichnis.personen.values()]
+        benutzer += [e.wer for e in coordinator.verzeichnis.ereignisse if e.wer]
+    out: dict[str, str] = {}
+    for wort, namen in (("Person", personen), ("Benutzer", benutzer)):
+        for i, name in enumerate(dict.fromkeys(namen), 1):
+            # Auch Vor- und Nachname allein, so meldet sie etwa das Schloss
+            for teil in (name, *(t for t in name.split() if len(t) > 2)):
+                out.setdefault(teil, f"{wort} {i}")
+    return out

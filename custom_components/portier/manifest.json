@@ -1,7 +1,7 @@
 {
   "domain": "portier",
   "name": "Portier",
-  "after_dependencies": ["camera", "esphome"],
+  "after_dependencies": ["camera", "esphome", "recorder"],
   "codeowners": ["@hubelbubel"],
   "config_flow": true,
   "dependencies": ["frontend", "http", "panel_custom", "websocket_api"],
@@ -11,5 +11,5 @@
   "issue_tracker": "https://github.com/hubelbubel/ha-portier/issues",
   "requirements": [],
   "single_config_entry": true,
-  "version": "0.6.1"
+  "version": "0.6.2"
 }

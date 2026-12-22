@@ -165,6 +165,21 @@ Das Panel (`custom_components/portier/frontend/`) braucht keinen Build-Schritt. 
 | Zustände gedämpft | Zugang grün, unbekannt/abgelehnt/Sperre rot, „Finger aus“ bernstein |
 | Schrift | Die von Home Assistant, keine eigene Webschrift |
 
+## Diagnose
+
+Die Diagnose-Datei (Einstellungen → Geräte & Dienste → Portier → ⋮ → Diagnose herunterladen) reicht für eine Fehlersuche ohne weitere Angaben:
+
+| Inhalt | Umfang |
+|---|---|
+| Portier | Zuordnung am ESP, Schloss, Kontakte, letzte 100 Ereignisse, Einstellungen |
+| Entitäten | eigene und gewählte mit Zustand, Attributen und Gerät; fehlende mit ähnlichen Namen |
+| Verlauf | 48 Stunden, Zahlen als Viertelstunden-Mittel, höchstens 80 Entitäten |
+| Statistik | Tageswerte der letzten 14 Tage |
+| Automationen, Skripte | die eine dieser Entitäten benutzen, mit Konfiguration |
+| Protokoll | Warnungen und Fehler seit dem Start von Home Assistant, höchstens 30 |
+
+Geschwärzt sind IP- und MAC-Adressen, Zugangsdaten, E-Mail-Adressen und Standort; Namen aus Portier und Home Assistant sind durch „Person 1“ und „Benutzer 1“ ersetzt. Vor dem Veröffentlichen, etwa in einem Issue, trotzdem durchsehen: Der Verlauf zeigt, wann jemand zu Hause war.
+
 ## Stand
 
-Version 0.6.1.
+Version 0.6.2.

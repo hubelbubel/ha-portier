@@ -1,5 +1,12 @@
 # Änderungen
 
+## 0.6.2 – 22.12.2026
+
+- Die Diagnose-Datei reicht jetzt für eine Fehlersuche ohne Rückfragen: mit allen Entitäten von ESP, Schloss, Tür- und Briefkastenkontakt. Namen sind darin durch „Person 1“ und „Benutzer 1“ ersetzt.
+- Dazu gehören jetzt: alle eigenen und gewählten Entitäten mit Werten, der Verlauf der letzten 48 Stunden, Tageswerte der letzten 14 Tage, Automationen, die diese Entitäten benutzen, und Warnungen und Fehler aus dem Protokoll von Home Assistant.
+- Gewählte Entitäten, die es nicht mehr gibt, stehen mit ähnlich heißenden Vorschlägen darin.
+- Die Datei lässt sich auch herunterladen, wenn die Einrichtung gerade scheitert. Adressen, Zugangsdaten und Standort sind geschwärzt.
+
 ## 0.6.1 – 22.12.2026
 
 - Behoben: Fotos von Ereignissen, die nach 1000 Einträgen aus dem Protokoll fallen, werden jetzt gelöscht. Bisher blieben sie unsichtbar auf der Platte liegen.

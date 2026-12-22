@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.6.1 – 22.12.2026
+
+- Behoben: Fotos von Ereignissen, die nach 1000 Einträgen aus dem Protokoll fallen, werden jetzt gelöscht. Bisher blieben sie unsichtbar auf der Platte liegen.
+
 ## 0.6.0 – 20.12.2026
 
 - Haltedauer des Türsummers einstellbar: neue ESPHome-Zahl „Summer Dauer“ (0,2–5 s), im Panel unter Sicherheit → Summer hält. Gilt für Finger, Panel und Benachrichtigung. Dafür die ESPHome-Konfiguration aus dem Repo neu flashen.

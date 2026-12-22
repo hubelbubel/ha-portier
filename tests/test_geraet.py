@@ -83,6 +83,18 @@ def test_protokoll_begrenzt() -> None:
     assert len(v.ereignisse) == g.MAX_EREIGNISSE
 
 
+def test_fotos_abgeschnittener_ereignisse_werden_geloescht() -> None:
+    v = g.Verzeichnis()
+    erstes = v.ereignis(g.KLINGEL, JETZT)
+    erstes.bild, erstes.bilder = True, 3
+    for _ in range(g.MAX_EREIGNISSE):
+        v.ereignis(g.KLINGEL, JETZT)
+    assert v.finde(erstes.id) is None
+    v = g.Verzeichnis.aus_dict(v.als_dict())  # auch nach einem Neustart
+    assert [(e.id, e.bilder) for e in v.aufraeumen(JETZT)] == [(erstes.id, 3)]
+    assert v.aufraeumen(JETZT) == []
+
+
 def test_schloss_verfolger_auto_unlock_und_falle() -> None:
     s = g.SchlossVerfolger()
     s.start("locked")

@@ -148,6 +148,7 @@ class Verzeichnis:
     personen: dict[str, Person] = field(default_factory=dict)
     ereignisse: list[Ereignis] = field(default_factory=list)  # neueste zuerst
     gesehen: set[int] = field(default_factory=set)  # IDs, die schon einmal erkannt wurden
+    abgeschnitten: list[Ereignis] = field(default_factory=list)  # Fotos noch zu löschen
     altbestand: int = 0  # so viele Finger waren beim Einrichten schon im Sensor
     einstellungen: Einstellungen = field(default_factory=Einstellungen)
 
@@ -313,6 +314,7 @@ class Verzeichnis:
                 eintrag.person_id = treffer[0].id
                 eintrag.finger = treffer[1]
         self.ereignisse.insert(0, eintrag)
+        self.abgeschnitten += [e for e in self.ereignisse[MAX_EREIGNISSE:] if e.bild]
         del self.ereignisse[MAX_EREIGNISSE:]
         return eintrag
 
@@ -327,9 +329,12 @@ class Verzeichnis:
         return eintrag
 
     def aufraeumen(self, jetzt: datetime) -> list[Ereignis]:
-        """Entfernt Fotos, die älter als die Aufbewahrung sind; gibt die Einträge zurück."""
+        """Einträge, deren Fotos weg sollen: älter als die Aufbewahrung oder aus dem Protokoll
+        gefallen."""
         grenze = jetzt - timedelta(days=self.einstellungen.aufbewahrung_tage)
         alt = [e for e in self.ereignisse if e.bild and datetime.fromisoformat(e.zeit) < grenze]
+        alt += self.abgeschnitten
+        self.abgeschnitten = []
         return alt
 
     def post_gesperrt(self, zeit: datetime) -> bool:
@@ -414,6 +419,7 @@ class Verzeichnis:
             "personen": [asdict(p) for p in self.personen.values()],
             "ereignisse": [asdict(e) for e in self.ereignisse],
             "gesehen": sorted(self.gesehen),
+            "abgeschnitten": [asdict(e) for e in self.abgeschnitten],
             "altbestand": self.altbestand,
             "einstellungen": asdict(self.einstellungen),
         }
@@ -424,6 +430,7 @@ class Verzeichnis:
             personen={p["id"]: Person(**p) for p in daten.get("personen", [])},
             ereignisse=[Ereignis(**e) for e in daten.get("ereignisse", [])],
             gesehen=set(daten.get("gesehen", [])),
+            abgeschnitten=[Ereignis(**e) for e in daten.get("abgeschnitten", [])],
             altbestand=daten.get("altbestand", 0),
             einstellungen=Einstellungen(**daten.get("einstellungen", {})),
         )

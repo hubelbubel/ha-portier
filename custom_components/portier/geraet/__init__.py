@@ -134,6 +134,7 @@ class Einstellungen:
     # Foto, wenn das Schloss öffnet: „bewegung“ (erst wenn sich vor der Tür etwas regt),
     # „sofort“ oder „aus“
     schloss_foto: str = "bewegung"
+    klingel_laut: bool = False  # Klingeln als kritische Mitteilung, auch bei stummem Handy
     post_melden: bool = True  # Benachrichtigung „Post ist da“
     leise_ms: int = 500  # Haltedauer des Summers beim leisen Öffnen
     # Türkontakt: so viele Sekunden darf die Meldung von Finger oder Schloss nachkommen

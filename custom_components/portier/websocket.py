@@ -254,6 +254,7 @@ async def ws_anlernen_abbrechen(
         probatio.Optional("benachrichtigen_bei"): [probatio.In(g.ARTEN)],
         probatio.Optional("schloss_foto"): probatio.In(g.SCHLOSS_FOTO),
         probatio.Optional("post_melden"): bool,
+        probatio.Optional("klingel_laut"): bool,
         probatio.Optional("leise_ms"): probatio.All(int, probatio.Range(min=100, max=2000)),
         probatio.Optional("tuer_nachlauf"): probatio.All(int, probatio.Range(min=5, max=120)),
         probatio.Optional("oeffnen_nur"): probatio.Any([str], None),
@@ -282,6 +283,8 @@ async def ws_einstellungen(
         e.schloss_foto = msg["schloss_foto"]
     if "post_melden" in msg:
         e.post_melden = msg["post_melden"]
+    if "klingel_laut" in msg:
+        e.klingel_laut = msg["klingel_laut"]
     if "leise_ms" in msg:
         e.leise_ms = msg["leise_ms"]
     if "tuer_nachlauf" in msg:

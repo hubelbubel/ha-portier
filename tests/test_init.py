@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import timedelta
 from unittest.mock import AsyncMock, patch
 
@@ -21,7 +22,7 @@ from pytest_homeassistant_custom_component.components.diagnostics import (
     get_diagnostics_for_config_entry,
 )
 
-from custom_components.portier.const import CONF_DEVICE, DOMAIN
+from custom_components.portier.const import CONF_DEVICE, CONF_TALK, DOMAIN
 from custom_components.portier.coordinator import PortierCoordinator
 
 from .conftest import Esp
@@ -246,8 +247,9 @@ async def test_klingel_immer_mit_fotoserie_und_nachricht(
     daten = nachrichten[0].data
     assert daten["title"] == "Es klingelt"
     assert daten["data"]["image"] == f"/api/portier/bild/{e.id}"
-    assert daten["data"]["url"] == f"/portier?ansicht=klingel&ereignis={e.id}"
+    assert daten["data"]["url"] == f"/portier?ansicht=live&ereignis={e.id}"
     assert daten["data"]["clickAction"] == daten["data"]["url"]
+    assert daten["data"]["push"] == {"interruption-level": "time-sensitive"}
     aktion = daten["data"]["actions"][0]
     assert aktion["authenticationRequired"] is True
 
@@ -443,3 +445,66 @@ async def test_knopf_in_der_nachricht_nur_fuer_ausgewaehlte(
         hass.bus.async_fire("mobile_app_notification_action", {"action": aktion}, context=Context(user_id=user.id))
         await hass.async_block_till_done()
         assert len(esp.aufrufe["switch"]) == anzahl
+
+
+async def test_langsames_foto_haelt_die_klingel_nicht_auf(
+    hass: HomeAssistant, loaded: MockConfigEntry, esp: Esp
+) -> None:
+    v = portier(loaded).verzeichnis
+    v.einstellungen.benachrichtigen = ["mobile_app_handy"]
+    nachrichten = async_mock_service(hass, "notify", "mobile_app_handy")
+    fertig, gemeldet = asyncio.Event(), asyncio.Event()
+    hass.bus.async_listen("call_service", lambda _: hass.loop.call_soon_threadsafe(gemeldet.set))
+
+    async def langsam(*_args: object, **_kwargs: object) -> Image:
+        await fertig.wait()
+        return BILD
+
+    with (
+        patch("custom_components.portier.coordinator.async_get_image", langsam),
+        patch("custom_components.portier.coordinator.KLINGEL_FOTO_WARTEN", 0.01),
+    ):
+        esp.setzen(hass, "klingel", "2026-12-15T08:01:00+00:00", event_type="ring")
+        async with asyncio.timeout(5):
+            await gemeldet.wait()
+            await asyncio.sleep(0)
+        assert "image" not in nachrichten[0].data["data"]
+        assert nachrichten[0].data["data"]["entity_id"] == "camera.haustuer"
+        fertig.set()
+        await hass.async_block_till_done()
+    assert v.ereignisse[0].bilder == 3
+    assert len(nachrichten) == 1
+
+
+async def test_klingel_laut_und_ohne_kamera(
+    hass: HomeAssistant, entry: MockConfigEntry, esp: Esp, hass_ws_client
+) -> None:
+    entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(entry, data={CONF_DEVICE: esp.device_id})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    nachrichten = async_mock_service(hass, "notify", "mobile_app_handy")
+    portier(entry).verzeichnis.einstellungen.benachrichtigen = ["mobile_app_handy"]
+    ws = await hass_ws_client(hass)
+    await ws.send_json_auto_id({"type": "portier/einstellungen", "klingel_laut": True})
+    assert (await ws.receive_json())["success"]
+    esp.setzen(hass, "klingel", "2026-12-15T08:01:00+00:00", event_type="ring")
+    await hass.async_block_till_done()
+    daten = nachrichten[0].data["data"]
+    assert daten["push"]["sound"]["critical"] == 1
+    assert daten["url"].startswith("/portier?ansicht=klingel&")
+
+
+async def test_sprechkamera_in_stand_und_diagnose(
+    hass: HomeAssistant, entry: MockConfigEntry, esp: Esp, hass_client, hass_ws_client
+) -> None:
+    entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(entry, data={**entry.data, CONF_TALK: "camera.hof"})
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    ws = await hass_ws_client(hass)
+    await ws.send_json_auto_id({"type": "portier/stand"})
+    stand = (await ws.receive_json())["result"]
+    assert (stand["kamera"], stand["sprechkamera"]) == ("camera.haustuer", "camera.hof")
+    diagnose = await get_diagnostics_for_config_entry(hass, hass_client, entry)
+    # Die Kameras gibt es im Test nur als Zustand: Der Grund steht dabei, statt dass etwas abbricht
+    assert set(diagnose["portier"]["kameras"]) == {"camera.haustuer", "camera.hof"}

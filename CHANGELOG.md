@@ -1,5 +1,13 @@
 # Änderungen
 
+## 0.8.0 – 23.12.2026
+
+- Neu: Live-Bild der Haustür mit Gegensprechen. Ein Tipp auf die Klingelmeldung öffnet es direkt, sonst unter Klingel → „Live ansehen“. Darunter: Ton, Sprechen und Tür öffnen.
+- Neu bei „Neu konfigurieren“: „Kamera zum Sprechen“. Hat die Kamera an der Haustür kein Gegensprechen, läuft das Gespräch über eine zweite, etwa eine Reolink. Portier zeigt dann beide Bilder.
+- Zum Sprechen nötig: Home Assistant ab 2026.11 und „Two-way audio“ unter Einstellungen → System → Labs, bei Reolink das Protokoll RTSP. Fehlt etwas, steht der Grund auf der Seite.
+- Neu unter Sicherheit → Benachrichtigungen: „Laut, auch wenn stumm“ für das Klingeln. Ab Werk aus.
+- Die Klingelmeldung kommt schneller: Sie wartet höchstens 2 Sekunden auf das erste Foto. Ist die Kamera langsamer, stehen die Fotos trotzdem im Protokoll.
+
 ## 0.7.0 – 22.12.2026
 
 - Neu unter Sicherheit: „Öffnen dürfen“. Administratoren wählen, welche Benutzer von Home Assistant die Tür über Portier öffnen und entriegeln dürfen. Ohne Auswahl dürfen es weiter alle. Wer nicht darf, bekommt beim Klingeln auch keinen Knopf „Tür öffnen“. Dashboards und Schalter außerhalb von Portier sind davon nicht betroffen.

@@ -8,7 +8,7 @@ from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers import device_registry as dr
 from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.portier.const import CONF_CAMERA, CONF_DEVICE, DOMAIN
+from custom_components.portier.const import CONF_CAMERA, CONF_DEVICE, CONF_TALK, DOMAIN
 
 from .conftest import Esp
 
@@ -60,3 +60,18 @@ async def test_kamera_aendern(hass: HomeAssistant, loaded: MockConfigEntry, esp:
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "reconfigure_successful"
     assert CONF_CAMERA not in loaded.data
+
+
+async def test_kamera_zum_sprechen(hass: HomeAssistant, loaded: MockConfigEntry, esp: Esp) -> None:
+    result = await loaded.start_reconfigure_flow(hass)
+    daten = {CONF_DEVICE: esp.device_id, CONF_CAMERA: "camera.haustuer"}
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**daten, CONF_TALK: "camera.gibtsnicht"}
+    )
+    assert result["errors"] == {CONF_TALK: "kamera_fehlt"}
+    hass.states.async_set("camera.hof", "idle")
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**daten, CONF_TALK: "camera.hof"}
+    )
+    assert result["reason"] == "reconfigure_successful"
+    assert loaded.data[CONF_TALK] == "camera.hof"

@@ -7,6 +7,7 @@
         "data": {
           "device_id": "Fingerabdruck-ESP",
           "camera": "Kamera an der Haustür",
+          "talk_camera": "Kamera zum Sprechen",
           "lock": "Türschloss",
           "motion": "Bewegungsmelder vor der Tür",
           "door_contact": "Türkontakt",
@@ -15,6 +16,7 @@
         "data_description": {
           "device_id": "Das ESPHome-Gerät mit dem Fingerabdrucksensor. Portier sucht dort die Entitäten „Fingerabdruck“ und „Door Fingerprint Last Finger ID“ sowie die Aktionen zum Anlernen und Löschen.",
           "camera": "Optional. Bei Zugängen, unbekannten Fingern und Klingeln speichert Portier ein Foto, nur lokal in Home Assistant.",
+          "talk_camera": "Optional, eine zweite Kamera mit Lautsprecher und Mikrofon, etwa eine Reolink. Portier zeigt beim Klingeln beide Live-Bilder und spricht über diese. Ohne Angabe spricht Portier über die Kamera an der Haustür, falls sie es kann.",
           "lock": "Optional, etwa ein Nuki. Portier bedient es im Panel (verriegeln, entriegeln, Falle ziehen) und trägt jede Änderung ins Protokoll ein.",
           "motion": "Optional. Öffnet das Schloss von selbst (Auto-Unlock), macht Portier das Foto erst, wenn hier oder am Türkontakt des Schlosses etwas passiert, höchstens 3 Minuten lang.",
           "door_contact": "Optional, ein Fenster- oder Türkontakt an der Haustür. Portier trägt jedes Öffnen ein und prüft, ob kurz davor ein Finger, der Summer oder das Schloss geöffnet hat. Ohne Angabe nimmt Portier den Türsensor des Schlosses, falls es einen hat.",
@@ -26,6 +28,7 @@
         "data": {
           "device_id": "Fingerabdruck-ESP",
           "camera": "Kamera an der Haustür",
+          "talk_camera": "Kamera zum Sprechen",
           "lock": "Türschloss",
           "motion": "Bewegungsmelder vor der Tür",
           "door_contact": "Türkontakt",
@@ -34,6 +37,7 @@
         "data_description": {
           "device_id": "Das ESPHome-Gerät mit dem Fingerabdrucksensor. Portier sucht dort die Entitäten „Fingerabdruck“ und „Door Fingerprint Last Finger ID“ sowie die Aktionen zum Anlernen und Löschen.",
           "camera": "Optional. Bei Zugängen, unbekannten Fingern und Klingeln speichert Portier ein Foto, nur lokal in Home Assistant.",
+          "talk_camera": "Optional, eine zweite Kamera mit Lautsprecher und Mikrofon, etwa eine Reolink. Portier zeigt beim Klingeln beide Live-Bilder und spricht über diese. Ohne Angabe spricht Portier über die Kamera an der Haustür, falls sie es kann.",
           "lock": "Optional, etwa ein Nuki. Portier bedient es im Panel (verriegeln, entriegeln, Falle ziehen) und trägt jede Änderung ins Protokoll ein.",
           "motion": "Optional. Öffnet das Schloss von selbst (Auto-Unlock), macht Portier das Foto erst, wenn hier oder am Türkontakt des Schlosses etwas passiert, höchstens 3 Minuten lang.",
           "door_contact": "Optional, ein Fenster- oder Türkontakt an der Haustür. Portier trägt jedes Öffnen ein und prüft, ob kurz davor ein Finger, der Summer oder das Schloss geöffnet hat. Ohne Angabe nimmt Portier den Türsensor des Schlosses, falls es einen hat.",

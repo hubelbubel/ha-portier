@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+import contextlib
 from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta
 import logging
@@ -63,6 +64,7 @@ ANGELERNT = re.compile(r"Finger (\d+) angelernt")
 FEHLGESCHLAGEN = re.compile(r"Anlernen von ID (\d+) fehlgeschlagen")
 ANLERN_ZEITLIMIT = 90  # Sekunden ohne Rückmeldung
 KLINGEL_SERIE = (0, 2, 5)  # Sekunden nach dem Klingeln, zu denen ein Foto entsteht
+KLINGEL_FOTO_WARTEN = 2.0  # Sekunden: länger hält ein langsames Foto die Nachricht nicht auf
 SUMMER_PRUEFEN = 3  # Sekunden: so lange auf ein Finger-Ereignis warten, bevor „über HA“ zählt
 AKTION_OEFFNEN = "PORTIER_OEFFNEN_"
 POST_SERIE = (0, 2)  # Sekunden: Fotos, wenn Post kommt (Bote noch am Briefkasten)
@@ -105,6 +107,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         esp: EspGeraet | None,
         kamera: str | None,
         *,
+        sprechkamera: str | None = None,
         schloss: str | None = None,
         bewegung: str | None = None,
         tuerkontakt: str | None = None,
@@ -113,6 +116,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         super().__init__(hass, _LOGGER, config_entry=entry, name=DOMAIN)
         self.esp = esp
         self.kamera = kamera
+        self.sprechkamera = sprechkamera
         self.schloss = schloss
         self.bewegung = bewegung
         self.tuerkontakt = tuerkontakt
@@ -453,16 +457,36 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         if not fotografieren:
             await self._benachrichtigen(eintrag)
             return
-        serie = {g.KLINGEL: KLINGEL_SERIE, g.POST: POST_SERIE}.get(eintrag.art, (0,))
+        if eintrag.art == g.KLINGEL:
+            await self._klingel_fotos(eintrag)
+            return
+        serie = POST_SERIE if eintrag.art == g.POST else (0,)
+        await self._serie(eintrag, serie, melden=True)
+
+    async def _klingel_fotos(self, eintrag: g.Ereignis) -> None:
+        """Beim Klingeln zählt jede Sekunde: Braucht die Kamera für das erste Foto zu lange,
+        geht die Nachricht ohne Foto raus. Im Protokoll stehen die Fotos trotzdem."""
+        erstes = asyncio.Event()
+        serie = self.hass.async_create_task(self._serie_mit_start(eintrag, erstes))
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(KLINGEL_FOTO_WARTEN):
+                await erstes.wait()
+        await self._benachrichtigen(eintrag)
+        await serie
+
+    async def _serie_mit_start(self, eintrag: g.Ereignis, erstes: asyncio.Event) -> None:
+        """Fotoserie beim Klingeln; `erstes` meldet, dass das erste Foto da oder gescheitert ist."""
         vorher = 0
-        for nummer, sekunden in enumerate(serie):
-            await asyncio.sleep(sekunden - vorher)
-            vorher = sekunden
-            ok = await self._foto(eintrag, nummer)
-            if nummer == 0:
-                await self._benachrichtigen(eintrag)
-            if not ok:
-                break
+        try:
+            for nummer, sekunden in enumerate(KLINGEL_SERIE):
+                await asyncio.sleep(sekunden - vorher)
+                vorher = sekunden
+                ok = await self._foto(eintrag, nummer)
+                erstes.set()
+                if not ok:
+                    break
+        finally:
+            erstes.set()
 
     async def _serie(self, eintrag: g.Ereignis, serie: tuple[int, ...], melden: bool) -> None:
         vorher = 0
@@ -627,8 +651,11 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         if eintrag.art == g.SCHLOSS and eintrag.aktion == g.VERRIEGELT:
             return  # Verriegeln ist der Normalfall, dazu keine Nachricht
         titel, text = self._text(eintrag)
-        # Klingeln öffnet die Klingel-Ansicht mit dem Ereignis, alles andere das Protokoll
-        ansicht = "klingel" if eintrag.art == g.KLINGEL else "protokoll"
+        # Klingeln öffnet das Live-Bild (ohne Kamera die Klingel-Ansicht), alles andere das
+        # Protokoll. Ist das Klingeln schon länger her, zeigt das Panel statt live die Fotos.
+        ansicht = "protokoll"
+        if eintrag.art == g.KLINGEL:
+            ansicht = "live" if self.kamera or self.sprechkamera else "klingel"
         link = f"/{PANEL_URL}?ansicht={ansicht}&ereignis={eintrag.id}"
         daten: dict[str, Any] = {
             "url": link,
@@ -638,7 +665,14 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         }
         if eintrag.bild:
             daten["image"] = f"/api/{DOMAIN}/bild/{eintrag.id}"
-        if alarm:
+        elif eintrag.art == g.KLINGEL and self.kamera:
+            daten["entity_id"] = self.kamera  # Foto kam zu spät: Die App holt das Bild selbst
+        if eintrag.art == g.KLINGEL:
+            # iPhone: „zeitkritisch“ kommt auch durch viele Fokus-Einstellungen
+            daten["push"] = {"interruption-level": "time-sensitive"}
+            daten["ttl"] = 0
+            daten["priority"] = "high"
+        if alarm or (eintrag.art == g.KLINGEL and einst.klingel_laut):
             # iPhone: kritische Mitteilung (auch im Fokus/stumm), Android: Alarmkanal
             daten["push"] = {"sound": {"name": "default", "critical": 1, "volume": 1.0}}
             daten["ttl"] = 0
@@ -988,6 +1022,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             "geraet": self.esp.name if self.esp else None,
             "entitaeten": self.esp.entitaeten if self.esp else {},
             "kamera": self.kamera,
+            "sprechkamera": self.sprechkamera,
             "schloss": self._schloss_stand(),
             "tuerkontakt": self.kontakt,
             "briefkasten": self.briefkasten,

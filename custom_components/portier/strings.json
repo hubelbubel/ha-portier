@@ -7,6 +7,7 @@
         "data": {
           "device_id": "Fingerprint ESP",
           "camera": "Front door camera",
+          "talk_camera": "Camera for talking",
           "lock": "Door lock",
           "motion": "Motion sensor at the door",
           "door_contact": "Door contact",
@@ -15,6 +16,7 @@
         "data_description": {
           "device_id": "The ESPHome device with the fingerprint reader. Portier looks there for the entities “Fingerabdruck” and “Door Fingerprint Last Finger ID” and the enroll and delete actions.",
           "camera": "Optional. On access, unknown fingers and doorbell rings Portier stores a photo, locally in Home Assistant only.",
+          "talk_camera": "Optional, a second camera with speaker and microphone, for example a Reolink. On a ring Portier shows both live images and talks through this one. If empty, Portier talks through the front door camera, if it can.",
           "lock": "Optional, for example a Nuki. Portier controls it in the panel (lock, unlock, unlatch) and logs every change.",
           "motion": "Optional. When the lock opens by itself (auto-unlock), Portier takes the photo only once this sensor or the lock's door sensor triggers, for up to 3 minutes.",
           "door_contact": "Optional, a window or door contact on the front door. Portier logs every opening and checks whether a finger, the buzzer or the lock opened shortly before. If empty, Portier uses the lock's door sensor, if it has one.",
@@ -26,6 +28,7 @@
         "data": {
           "device_id": "Fingerprint ESP",
           "camera": "Front door camera",
+          "talk_camera": "Camera for talking",
           "lock": "Door lock",
           "motion": "Motion sensor at the door",
           "door_contact": "Door contact",
@@ -34,6 +37,7 @@
         "data_description": {
           "device_id": "The ESPHome device with the fingerprint reader. Portier looks there for the entities “Fingerabdruck” and “Door Fingerprint Last Finger ID” and the enroll and delete actions.",
           "camera": "Optional. On access, unknown fingers and doorbell rings Portier stores a photo, locally in Home Assistant only.",
+          "talk_camera": "Optional, a second camera with speaker and microphone, for example a Reolink. On a ring Portier shows both live images and talks through this one. If empty, Portier talks through the front door camera, if it can.",
           "lock": "Optional, for example a Nuki. Portier controls it in the panel (lock, unlock, unlatch) and logs every change.",
           "motion": "Optional. When the lock opens by itself (auto-unlock), Portier takes the photo only once this sensor or the lock's door sensor triggers, for up to 3 minutes.",
           "door_contact": "Optional, a window or door contact on the front door. Portier logs every opening and checks whether a finger, the buzzer or the lock opened shortly before. If empty, Portier uses the lock's door sensor, if it has one.",

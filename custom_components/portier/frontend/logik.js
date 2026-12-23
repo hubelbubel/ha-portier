@@ -282,11 +282,39 @@ export function tuerZustand({ online, aktiv, gesperrt }) {
   return { titel: "Bereit", unter: null };
 }
 
+// Darf und kann man über diese Kamera sprechen? Gibt null (ja) oder den Grund als Text zurück.
+// `kann` kommt aus den Fähigkeiten der Kamera in Home Assistant (undefined: noch unbekannt).
+export function sprechHindernis({ kann, strom, sicher, appMikro, mikro }) {
+  if (kann === undefined) return "Verbindung zur Kamera wird aufgebaut …";
+  if (!kann) {
+    return "Home Assistant meldet für diese Kamera kein Gegensprechen. Nötig sind Home Assistant ab 2026.11, „Two-way audio“ unter Einstellungen → System → Labs und bei Reolink das Protokoll RTSP.";
+  }
+  if (!sicher && !appMikro) return "Das Mikrofon geht nur über HTTPS oder in der aktuellen Home-Assistant-App.";
+  if (mikro === "denied") return "Das Mikrofon ist gesperrt. In den Einstellungen des Handys für Home Assistant erlauben, dann das Live-Bild neu öffnen.";
+  if (strom === undefined) return "Verbindung zur Kamera wird aufgebaut …";
+  if (strom !== "web_rtc") return "Das Bild läuft gerade nicht über WebRTC. Live-Bild schließen und neu öffnen.";
+  return null;
+}
+
+// Kameras für das Live-Bild: zuerst die an der Haustür, dann die zum Sprechen, ohne Doppelte
+export function liveKameras({ kamera, sprechkamera }) {
+  return { alle: [...new Set([kamera, sprechkamera].filter(Boolean))], sprechen: sprechkamera || kamera || null };
+}
+
+export const LIVE_GUELTIG_MS = 10 * 60 * 1000;
+
 // Direktlink, etwa aus einer Benachrichtigung: ?ansicht=klingel&ereignis=<id>
 // (ereignis=unbekannt: der neueste unbekannte Finger). Ohne Ansicht öffnet ein
 // Klingel-Ereignis die Klingel-Ansicht, alle anderen das Protokoll.
-export function direktlink(suche, ereignisse = []) {
+// ansicht=live öffnet das Live-Bild. Ist das Klingeln länger als 10 Minuten her, steht dort
+// niemand mehr: Dann kommen stattdessen die Fotos dieses Klingelns.
+export function direktlink(suche, ereignisse = [], jetzt = new Date()) {
   const q = new URLSearchParams(suche);
+  if (q.get("ansicht") === "live") {
+    const e = ereignisse.find((x) => x.id === q.get("ereignis"));
+    if (e && jetzt - new Date(e.zeit) > LIVE_GUELTIG_MS) return { ansicht: "klingel", ereignis: e.id };
+    return { ansicht: "klingel", ereignis: null, live: true };
+  }
   const ansichten = ["protokoll", "klingel", "personen", "sicherheit"];
   let ansicht = ansichten.includes(q.get("ansicht")) ? q.get("ansicht") : null;
   let id = q.get("ereignis");

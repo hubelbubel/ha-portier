@@ -12,6 +12,7 @@ Portier arbeitet mit einem selbstgebauten Fingerabdruck-Öffner: ESP32 mit Grow-
 | Bereich | Was du bekommst |
 |---|---|
 | Protokoll | Zeitleiste aller Zugänge, unbekannten Finger, Sperren und Klingeln, mit Foto; unbekannte Versuche kurz hintereinander werden zusammengefasst |
+| Live-Bild | Eine oder zwei Türkameras live auf einer Seite, mit Gegensprechen, Ton und Öffnen; ein Tipp auf die Klingelmeldung führt direkt dorthin, siehe [Live-Bild und Gegensprechen](#live-bild-und-gegensprechen) |
 | Klingel | Eigener Verlauf als Fotogalerie; zu jedem Klingeln eine Serie aus 3 Fotos (sofort, nach 2 s und 5 s) und ob danach geöffnet wurde |
 | Benachrichtigungen | An die Home-Assistant-App, mit Foto; beim Klingeln mit Knopf „Tür öffnen“ (iPhone: nur nach Face ID, 10 Minuten gültig) |
 | Öffnen über HA | Wird die Tür über App, Dashboard, Panel oder Benachrichtigung geöffnet, steht es mit dem Namen des HA-Benutzers im Protokoll |
@@ -36,6 +37,7 @@ Die Entscheidung, ob die Tür aufgeht, trifft weiterhin der ESP. Fällt Home Ass
 | ESPHome auf dem ESP | ab 2026.9 (verschlüsselte Updates), Konfiguration aus `esphome/portier-tuer.yaml` |
 | Sensor | Grow R503 (andere Grow-Sensoren mit ESPHome `fingerprint_grow` sollten gehen) |
 | Kamera | optional, jede Kamera-Entität in HA (z. B. eine HomeKit-Türklingel) |
+| Kamera zum Sprechen | optional, eine zweite Kamera mit Lautsprecher und Mikrofon (z. B. Reolink); Gegensprechen braucht Home Assistant ab 2026.11 |
 | Türschloss | optional, jede `lock`-Entität; „Öffnen“ (Falle ziehen) nur, wenn das Schloss es kann (Nuki-Integration und Nuki-MQTT ja, über Matter je nach Firmware) |
 | Bewegungsmelder | optional, jeder `binary_sensor` vor der Tür |
 | Türkontakt | optional, jeder `binary_sensor` an der Haustür (`on` = offen); sonst der Türsensor des Schlosses |
@@ -73,6 +75,32 @@ Werte der Konfiguration:
 | Leise öffnen | 0,5 Sekunden ab Werk, im Panel 0,2–1,5 s; der ESP lässt 0,1–5 s zu |
 
 **Leise öffnen:** Im Panel unter dem Knopf „Halten“ „Leise öffnen“ antippen; das Panel merkt sich die Wahl auf diesem Gerät. Dann zieht der Summer nur kurz. Ob die Tür bei so kurzer Zeit aufgeht, hängt vom Türöffner ab, deshalb erst ausprobieren. Finger, Benachrichtigung und Dashboard öffnen immer mit der normalen Dauer.
+
+## Live-Bild und Gegensprechen
+
+Die Seite öffnet sich beim Tipp auf die Klingelmeldung oder unter Klingel → „Live ansehen“. Sie zeigt zuerst die Kamera an der Haustür, darunter die Kamera zum Sprechen. Ist nur eine gewählt, zeigt und spricht Portier über diese.
+
+| Knopf | Wirkung |
+|---|---|
+| Ton | Ton der Sprechkamera an oder aus. Beim Öffnen immer aus |
+| Sprechen | Mikrofon an oder aus, schaltet den Ton mit ein. Beim ersten Tippen verbindet sich die Sprechkamera kurz neu |
+| Halten | öffnet die Tür wie im Protokoll |
+
+| Voraussetzung zum Sprechen | Wo |
+|---|---|
+| Home Assistant ab 2026.11 | – |
+| „Two-way audio“ eingeschaltet | Einstellungen → System → Labs |
+| Kamera meldet Gegensprechen an Home Assistant | bei Reolink in den Optionen der Integration das Protokoll RTSP wählen |
+| HTTPS oder die Home-Assistant-App | iPhone ab 2026.10.3, Android ab 2026.12.1 |
+
+Fehlt etwas davon, nennt die Seite den Grund und der Knopf bleibt gesperrt; das Live-Bild geht trotzdem. Unterwegs läuft das Bild über WebRTC: Kommt keine direkte Verbindung zustande, braucht es einen TURN-Server, etwa den von Home Assistant Cloud.
+
+| Klingelmeldung | Wert |
+|---|---|
+| Wartet auf das erste Foto | höchstens 2 s, danach kommt sie ohne gespeichertes Foto |
+| Dringlichkeit auf dem iPhone | zeitkritisch |
+| „Laut, auch wenn stumm“ (unter Sicherheit, ab Werk aus) | kritische Mitteilung mit voller Lautstärke (iPhone) bzw. Alarmkanal (Android) |
+| Tipp darauf | bis 10 Minuten nach dem Klingeln das Live-Bild, danach die Fotos dieses Klingelns |
 
 ## Türschloss (Nuki)
 
@@ -154,7 +182,7 @@ ESPHome schickt das Ereignis „Fingerabdruck“ sofort, Sensorwerte wie „Last
 
 1. In HACS → Benutzerdefinierte Repositories → `https://github.com/hubelbubel/ha-portier`, Typ „Integration“. Für Vorabversionen „Beta-Versionen anzeigen“ einschalten.
 2. Portier installieren, Home Assistant neu starten.
-3. Einstellungen → Geräte & Dienste → Integration hinzufügen → Portier. Fingerabdruck-ESP wählen und, falls vorhanden, Kamera, Türschloss, Bewegungsmelder und Türkontakt.
+3. Einstellungen → Geräte & Dienste → Integration hinzufügen → Portier. Fingerabdruck-ESP wählen und, falls vorhanden, Kamera, Kamera zum Sprechen, Türschloss, Bewegungsmelder und Türkontakt.
 4. In der Seitenleiste erscheint „Portier“.
 
 **Schon angelernte Finger:** Portier weiß anfangs nicht, wem welche ID gehört. Sobald ein Finger einmal erkannt wird, steht er unter „Personen“ als „Finger 3 – ohne Namen“ und lässt sich dort zuordnen. Frühere Einträge mit dieser ID bekommen den Namen dann rückwirkend.
@@ -165,7 +193,7 @@ ESPHome schickt das Ereignis „Fingerabdruck“ sofort, Sensorwerte wie „Last
 
 Fotos entstehen nur bei einem Ereignis (beim Klingeln drei), bleiben in Home Assistant und werden nach der eingestellten Frist gelöscht. Sie landen auch in HA-Backups. Zeigt die Kamera öffentlichen Raum (Gehweg, Straße), gelten die Regeln für Videoüberwachung; im Zweifel Fotos bei Zugängen ausschalten.
 
-Benachrichtigungen enthalten das Foto. Der Knopf „Tür öffnen“ verlangt auf dem iPhone Face ID oder den Code; Android kennt diese Abfrage nicht, dort öffnet der Knopf ohne weitere Bestätigung. Ein Tipp auf die Benachrichtigung öffnet Portier beim Klingeln in der Klingel-Ansicht mit diesem Klingeln, sonst den Eintrag im Protokoll.
+Benachrichtigungen enthalten das Foto. Der Knopf „Tür öffnen“ verlangt auf dem iPhone Face ID oder den Code; Android kennt diese Abfrage nicht, dort öffnet der Knopf ohne weitere Bestätigung. Ein Tipp auf die Benachrichtigung öffnet beim Klingeln das Live-Bild, sonst den Eintrag im Protokoll. Live-Bild und Gespräch zeichnet Portier nicht auf.
 
 ## Entwicklung
 
@@ -205,4 +233,4 @@ Geschwärzt sind IP- und MAC-Adressen, Zugangsdaten, E-Mail-Adressen und Standor
 
 ## Stand
 
-Version 0.7.0.
+Version 0.8.0.

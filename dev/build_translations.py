@@ -31,6 +31,13 @@ FELDER: dict[str, dict[str, T]] = {
             "Optional. On access, unknown fingers and doorbell rings Portier stores a photo, locally in Home Assistant only.",
         ),
     },
+    "talk_camera": {
+        "data": ("Kamera zum Sprechen", "Camera for talking"),
+        "help": (
+            "Optional, eine zweite Kamera mit Lautsprecher und Mikrofon, etwa eine Reolink. Portier zeigt beim Klingeln beide Live-Bilder und spricht über diese. Ohne Angabe spricht Portier über die Kamera an der Haustür, falls sie es kann.",
+            "Optional, a second camera with speaker and microphone, for example a Reolink. On a ring Portier shows both live images and talks through this one. If empty, Portier talks through the front door camera, if it can.",
+        ),
+    },
     "lock": {
         "data": ("Türschloss", "Door lock"),
         "help": (

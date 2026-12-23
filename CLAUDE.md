@@ -9,6 +9,7 @@ Home-Assistant-Integration (Domain `portier`, per HACS installierbar). Entstande
 - `schloss.py` + `geraet.SchlossVerfolger`: Türschloss (Nuki) als beliebige `lock`-Entität; Türkontakt und Batterie am selben Gerät. Foto beim Entriegeln erst bei Bewegungsmelder/Türkontakt (Auto-Unlock). Demo hat ein nachgebautes Schloss.
 - Türkontakt (`door_contact`, sonst der des Schlosses): `Verzeichnis.tuer_geoeffnet` bewertet jedes Öffnen (ok / ohne_zugang / einbruch bei verriegeltem Schloss), `tuer_nachlauf` (5–120 s, Standard 10) für verspätete Meldungen, Alarm als kritische Mitteilung.
 - `esp.py`: findet die Entitäten am ESP über ihre ESPHome-Namen (`ROLLEN` in `const.py`). Namen in `esphome/portier-tuer.yaml` und `ROLLEN` gehören zusammen.
+- `frontend/live.js`: Live-Bild und Gegensprechen (`camera`, `talk_camera`) über das HA-Element `ha-camera-stream` (`toggleMicrophone`, ab 2026.11); ohne HTTPS spricht die App über `hass.auth.external` (`webrtc/stream/start`). Liegt außerhalb der Teile, die `_zeichnen` ersetzt, sonst reißt das Bild ab.
 - `websocket.py`, `bild.py`, `frontend/`: Panel ohne Build-Schritt; reine Funktionen in `frontend/logik.js` mit Node-Tests.
 - `esphome/`: Konfiguration für Nachbauer, nur `!secret`-Verweise, nie echte Zugangsdaten.
 - Demo ohne ESP: Gerät `demo` im Config-Flow (Sandkasten).

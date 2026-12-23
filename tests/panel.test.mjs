@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  bandProzent, beschreibung, direktlink, filtern, geraeteName, klingelZahlen, gruppieren, tagName, tagesZahlen, tuerZustand, zahlenText, zusammenfassen,
+  bandProzent, beschreibung, direktlink, filtern, geraeteName, klingelZahlen, gruppieren, liveKameras, sprechHindernis, tagName, tagesZahlen, tuerZustand, zahlenText, zusammenfassen,
 } from "../custom_components/portier/frontend/logik.js";
 
 const jetzt = new Date(2026, 11, 15, 9, 0);
@@ -159,4 +159,29 @@ test("Post im Protokoll und in den Zahlen des Tages", () => {
   assert.deepEqual(beschreibung(liste[0], liste), { titel: "Post ist da", unter: "Briefkasten · mit Foto", ton: "neutral" });
   assert.equal(zahlenText(tagesZahlen(liste, jetzt)), "0 Zugänge · Post 08:05");
   assert.equal(filtern(liste, "post").length, 1);
+});
+
+test("Klingelmeldung öffnet das Live-Bild, nach 10 Minuten die Fotos", () => {
+  const nach = (min) => new Date(2026, 11, 15, 8, 15 + min);
+  assert.deepEqual(direktlink("?ansicht=live&ereignis=k", ereignisse, nach(1)), { ansicht: "klingel", ereignis: null, live: true });
+  assert.deepEqual(direktlink("?ansicht=live&ereignis=k", ereignisse, nach(11)), { ansicht: "klingel", ereignis: "k" });
+  assert.equal(direktlink("?ansicht=live", ereignisse, nach(1)).live, true);
+});
+
+test("Live-Bild nimmt beide Kameras und spricht über die zweite", () => {
+  assert.deepEqual(liveKameras({ kamera: "camera.a", sprechkamera: "camera.b" }), { alle: ["camera.a", "camera.b"], sprechen: "camera.b" });
+  assert.deepEqual(liveKameras({ kamera: "camera.a", sprechkamera: null }), { alle: ["camera.a"], sprechen: "camera.a" });
+  assert.deepEqual(liveKameras({ kamera: "camera.a", sprechkamera: "camera.a" }).alle, ["camera.a"]);
+  assert.deepEqual(liveKameras({}), { alle: [], sprechen: null });
+});
+
+test("Sprechen nennt den Grund, wenn es nicht geht", () => {
+  const gut = { kann: true, strom: "web_rtc", sicher: true, appMikro: false, mikro: "off" };
+  assert.equal(sprechHindernis(gut), null);
+  assert.equal(sprechHindernis({ ...gut, sicher: false, appMikro: true }), null);
+  assert.match(sprechHindernis({ ...gut, sicher: false }), /HTTPS/);
+  assert.match(sprechHindernis({ ...gut, kann: false }), /Labs/);
+  assert.match(sprechHindernis({ ...gut, mikro: "denied" }), /gesperrt/);
+  assert.match(sprechHindernis({ ...gut, strom: "hls" }), /WebRTC/);
+  assert.match(sprechHindernis({ ...gut, kann: undefined }), /aufgebaut/);
 });

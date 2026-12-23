@@ -21,6 +21,7 @@ from .const import (
     CONF_LOCK,
     CONF_MAILBOX,
     CONF_MOTION,
+    CONF_TALK,
     DEMO,
     DOMAIN,
 )
@@ -38,6 +39,10 @@ def _schema(defaults: Mapping[str, Any]) -> probatio.Schema:
             probatio.Optional(
                 CONF_CAMERA,
                 description={"suggested_value": defaults.get(CONF_CAMERA)},
+            ): EntitySelector(EntitySelectorConfig(domain="camera")),
+            probatio.Optional(
+                CONF_TALK,
+                description={"suggested_value": defaults.get(CONF_TALK)},
             ): EntitySelector(EntitySelectorConfig(domain="camera")),
             probatio.Optional(
                 CONF_LOCK,
@@ -74,6 +79,7 @@ class PortierConfigFlow(ConfigFlow, domain=DOMAIN):
             return {CONF_DEVICE: "keine_aktionen"}
         for feld, fehler in (
             (CONF_CAMERA, "kamera_fehlt"),
+            (CONF_TALK, "kamera_fehlt"),
             (CONF_LOCK, "schloss_fehlt"),
             (CONF_MOTION, "bewegung_fehlt"),
             (CONF_DOOR, "bewegung_fehlt"),

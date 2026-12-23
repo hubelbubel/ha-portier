@@ -3,10 +3,11 @@
 
 import {
   FINGER_NAMEN, HAND, bandProzent, beschreibung, datumKurz, direktlink, filtern, geoeffnetNach, geraeteName,
-  grossAnfang, gruppieren, initialen, klingelZahlen, oeffnet, schlossZustand, tagesZahlen, tuerNach, tuerZustand, uhrzeit,
+  grossAnfang, gruppieren, initialen, klingelZahlen, liveKameras, oeffnet, schlossZustand, tagesZahlen, tuerNach, tuerZustand, uhrzeit,
   zahlenText, zusammenfassen,
 } from "./logik.js";
 import { BRUECKE, TOKENS } from "./design.js";
+import { Live } from "./live.js";
 import { tuerBild, tuerBildZustand } from "./bilder.js";
 
 const HALTEN_MS = 1200;
@@ -23,6 +24,10 @@ const ICON = {
   zu: '<path d="M6 6l12 12M18 6L6 18"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   kamera: '<path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+  mikro: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/>',
+  mikroAus: '<path d="M9 9.5V6a3 3 0 0 1 6 0v5.5M5.5 11.5a6.5 6.5 0 0 0 10.5 5.1M18.5 11.5c0 .9-.2 1.8-.5 2.5M12 18v3M4 4l16 16"/>',
+  ton: '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>',
+  tonAus: '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/>',
   muell: '<path d="M4 7h16M10 7V4.5h4V7M6.5 7l1 13h9l1-13"/>',
   sanduhr: '<path d="M7 3.5h10M7 20.5h10M8 3.5c0 5 8 5 8 8.5s-8 3.5-8 8.5M16 3.5c0 5-8 5-8 8.5"/>',
   haken: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
@@ -221,6 +226,22 @@ label.feld input{display:block;width:100%;margin-top:6px;height:52px;border-radi
 .serie{display:flex;gap:8px;margin-top:10px}
 .serie button{width:64px;height:64px;border-radius:var(--ds-radius-s);overflow:hidden;border:2px solid transparent;padding:0;background:var(--ds-surface);position:relative}
 .serie button.an{border-color:var(--ds-gold)}.serie img{width:100%;height:100%;object-fit:cover}
+.live-start{display:flex;align-items:center;gap:14px;width:100%;margin-top:16px;padding:16px 18px;border:0;text-align:left;color:inherit}
+.live-start .rund{width:48px;height:48px;flex:none;border-radius:50%;background:var(--ds-gold);color:var(--ds-on-gold);display:flex;align-items:center;justify-content:center}
+.live-bild{position:relative;border-radius:var(--ds-radius-l);overflow:hidden;background:var(--ds-surface);aspect-ratio:16/9;color:var(--ds-text-2);--video-max-height:62vh}
+.live-bild+.live-bild{margin-top:10px}
+.live-bild.da{aspect-ratio:auto}
+.live-bild>[data-live-text]{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:0 24px;text-align:center;font-size:14px}
+.live-bild.da>[data-live-text]{display:none}
+.live-bild ha-camera-stream{display:block;position:relative;width:100%}
+.live-bild .marke-o{left:12px;top:12px;z-index:1}
+.live-knoepfe{display:flex;align-items:center;justify-content:center;gap:14px;margin-top:18px}
+.live-knopf{width:76px;height:76px;flex:none;border:0;border-radius:50%;background:var(--ds-surface-2);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;transition:background .2s var(--ds-ease),color .2s}
+.live-knopf small{font-size:11px;font-weight:600}
+.live-knopf.gross{width:92px;height:92px}
+.live-knopf.an{background:var(--ds-gold);color:var(--ds-on-gold)}
+.live-knopf.verbindet{animation:puls 1.2s ease-in-out infinite}
+.live-knopf:disabled{opacity:.45;cursor:default}
 .detail-oeffnen{display:flex;align-items:center;gap:16px;margin-top:18px;padding:14px 16px}
 @keyframes blink{0%,100%{opacity:1}50%{opacity:.35}}
 @keyframes puls{0%,100%{opacity:.3}50%{opacity:1}}
@@ -249,6 +270,10 @@ class PortierPanel extends HTMLElement {
     if (erstes) this._starten();
     else if (this._stand && this._statusSignatur() !== this._signatur) this._zeichnen();
     if (this._menue) this._menue.hass = hass;
+    if (this._live?.offen) {
+      this._live.hass = hass;
+      this._live.zeichnen();
+    }
   }
 
   set narrow(n) {
@@ -261,7 +286,8 @@ class PortierPanel extends HTMLElement {
   }
 
   async _starten() {
-    this.shadowRoot.innerHTML = `<style>${STIL}</style><div class="app"><div class="kopf"><span class="menue"></span><div class="marke">${LOGO}<span>Portier</span></div></div><main class="inhalt" aria-live="polite"></main><nav class="nav" aria-label="Hauptnavigation"></nav></div><div class="ebene"></div>`;
+    this.shadowRoot.innerHTML = `<style>${STIL}</style><div class="app"><div class="kopf"><span class="menue"></span><div class="marke">${LOGO}<span>Portier</span></div></div><main class="inhalt" aria-live="polite"></main><nav class="nav" aria-label="Hauptnavigation"></nav></div><div class="ebene"></div><div class="live-ebene"></div>`;
+    this._liveAnlegen();
     this._menue = document.createElement("ha-menu-button");
     this._menue.hass = this._hass;
     this._menue.narrow = this._narrow;
@@ -318,6 +344,8 @@ class PortierPanel extends HTMLElement {
     // Parameter entfernen, damit Neuladen oder Zurück das Ereignis nicht erneut öffnet
     history.replaceState(history.state, "", location.pathname);
     this._zeichnen();
+    if (ziel.live) this._live.oeffnen(this._hass, this._stand);
+    else this._live.schliessen();
   }
 
   // Sichtbare Höhe ab der Oberkante des Panels. In der iPhone-App beginnt das Panel unter
@@ -330,6 +358,7 @@ class PortierPanel extends HTMLElement {
   }
 
   disconnectedCallback() {
+    this._live?.schliessen();
     if (this._hoehe) {
       window.removeEventListener("resize", this._hoehe);
       window.visualViewport?.removeEventListener("resize", this._hoehe);
@@ -440,6 +469,34 @@ class PortierPanel extends HTMLElement {
     inhalt.innerHTML = (ansichten[this._ansicht] || (() => this._protokoll()))();
     this._schichtZeichnen();
     this._bilderLaden();
+    this._live.zeichnen();
+  }
+
+  // --- Live-Bild und Gegensprechen (live.js) ----------------------------------------
+
+  _liveAnlegen() {
+    this._live = new Live(this.shadowRoot.querySelector(".live-ebene"), {
+      huelle: (kameras) => `<div class="schicht" role="dialog" aria-modal="true" aria-label="Live an der Haustür"><div class="app">
+        <div class="kopf"><button class="zurueck" data-aktion="live-zu">${icon("zurueck")}Klingel</button></div>
+        <div class="inhalt">${kameras.map((k) => `<div class="live-bild" data-live-kamera="${esc(k.id)}"><span data-live-text>Bild wird geladen …</span><span class="marke-o">${esc(k.name)}</span></div>`).join("")}
+        <div data-live-bedienung></div></div></div></div>`,
+      bedienung: (live) => this._liveBedienung(live),
+      melden: (text) => this._melden(text),
+    });
+  }
+
+  _liveBedienung(live) {
+    const s = this._stand;
+    const an = live.mikro === "on";
+    const verbindet = live.mikro === "connecting";
+    const grund = an || verbindet ? null : live.hindernis;
+    const summer = s.demo || s.entitaeten.tueroeffner;
+    const text = grund || (verbindet ? "Mikrofon wird verbunden …" : an ? "Man hört dich an der Tür. Zum Beenden noch einmal tippen." : "Zum Sprechen tippen.");
+    return `<div class="live-knoepfe">
+      <button class="live-knopf ${live.ton ? "an" : ""}" data-aktion="live-ton" aria-pressed="${live.ton}">${icon(live.ton ? "ton" : "tonAus")}<small>${live.ton ? "Ton an" : "Ton aus"}</small></button>
+      <button class="live-knopf gross ${an || verbindet ? "an" : ""} ${verbindet ? "verbindet" : ""}" data-aktion="live-sprechen" aria-pressed="${an}" ${grund ? "disabled" : ""}>${icon(an || verbindet ? "mikro" : "mikroAus", 28)}<small>${an ? "Beenden" : "Sprechen"}</small></button>
+      ${summer ? this._haltenKnopf() : ""}</div>
+      <p class="leise mitte" role="status" style="margin:14px 12px 0;font-size:13px;line-height:1.45">${text}</p>`;
   }
 
   _protokoll() {
@@ -531,6 +588,9 @@ class PortierPanel extends HTMLElement {
       html += '<p class="hinweis" style="margin-top:16px">Am ESP gibt es kein Event „Klingel“. Mit der ESPHome-Konfiguration aus dem Repo landet jedes Klingeln hier.</p>';
     } else if (!s.kamera) {
       html += '<p class="hinweis" style="margin-top:16px">Noch keine Kamera gewählt. Unter Einstellungen → Geräte &amp; Dienste → Portier → Neu konfigurieren eine Kamera wählen, dann gibt es zu jedem Klingeln Fotos.</p>';
+    }
+    if (liveKameras(s).alle.length) {
+      html += `<button class="karte live-start" data-aktion="live"><span class="rund">${icon("kamera")}</span><span style="flex:1"><span style="display:block;font-size:16px;font-weight:600">Live ansehen</span><span class="leise" style="font-size:13px">Bild der Haustür, sprechen und öffnen</span></span><span class="leise">${icon("weiter", 18)}</span></button>`;
     }
     const liste = s.ereignisse.filter((e) => e.art === "klingel");
     if (!liste.length) {
@@ -626,6 +686,7 @@ class PortierPanel extends HTMLElement {
     const tage = [7, 14, 30, 90];
     html += `<section class="karte zeilen" style="margin-top:10px" aria-label="Kamera">
       ${zeile("Kamera", s.kamera ? esc(kamera?.attributes?.friendly_name || s.kamera) : "Keine gewählt")}
+      ${s.sprechkamera ? zeile("Kamera zum Sprechen", esc(this._hass.states[s.sprechkamera]?.attributes?.friendly_name || s.sprechkamera)) : ""}
       ${s.kamera ? `<div style="padding:12px 0;border-bottom:1px solid var(--ds-surface-3)"><div class="leise" style="font-size:13px">Foto aufnehmen bei</div>
         <div class="chips" style="margin:8px 0 0;gap:6px">${fotos.map(([id, n]) => {
           const an = s.einstellungen.fotos_bei.includes(id);
@@ -723,7 +784,9 @@ class PortierPanel extends HTMLElement {
       return html + '<p class="leise" style="margin:12px 0 0;font-size:13px">Kein Handy gefunden. Dafür muss die Home-Assistant-App auf dem Handy angemeldet sein.</p></section>';
     }
     html += `<div class="leise" style="margin-top:14px;font-size:13px">An</div><div class="chips" style="margin-top:8px;gap:6px">${s.notify_dienste.map((d) => chip("nachricht-an", d, geraeteName(d), e.benachrichtigen.includes(d))).join("")}</div>
-      <div class="leise" style="margin-top:14px;font-size:13px">Bei</div><div class="chips" style="margin-top:8px;gap:6px">${bei.map(([id, n]) => chip("nachricht-bei", id, n, e.benachrichtigen_bei.includes(id))).join("")}${s.briefkasten ? chip("post-melden", "", "Post ist da", e.post_melden) : ""}</div>`;
+      <div class="leise" style="margin-top:14px;font-size:13px">Bei</div><div class="chips" style="margin-top:8px;gap:6px">${bei.map(([id, n]) => chip("nachricht-bei", id, n, e.benachrichtigen_bei.includes(id))).join("")}${s.briefkasten ? chip("post-melden", "", "Post ist da", e.post_melden) : ""}</div>
+      <div class="leise" style="margin-top:14px;font-size:13px">Beim Klingeln</div><div class="chips" style="margin-top:8px;gap:6px">${chip("klingel-laut", "", "Laut, auch wenn stumm", e.klingel_laut)}</div>
+      <p class="leise" style="margin:8px 0 0;font-size:12px;line-height:1.4">Mit voller Lautstärke, auch bei stummem Handy und „Nicht stören“, also auch nachts. Auf dem iPhone müssen dafür in den Mitteilungen der Home-Assistant-App kritische Hinweise erlaubt sein.</p>`;
     return html + "</section>";
   }
 
@@ -892,6 +955,10 @@ class PortierPanel extends HTMLElement {
     const s = this._schicht;
     switch (aktion) {
       case "ansicht": this._ansicht = wert; this._zeichnen(); this.shadowRoot.querySelector(".inhalt").scrollTop = 0; break;
+      case "live": await this._live.oeffnen(this._hass, this._stand); break;
+      case "live-zu": this._live.schliessen(); break;
+      case "live-ton": this._live.tonUmschalten(); break;
+      case "live-sprechen": await this._live.sprechenUmschalten(); break;
       case "filter": this._filter = wert; this._zeichnen(); break;
       case "detail": this._oeffnen({ typ: "detail", id: wert, zurueckText: this._ansicht === "klingel" ? "Klingel" : "Protokoll" }); break;
       case "serie": this._oeffnen({ ...s, bild: Number(wert) }); break;
@@ -947,6 +1014,8 @@ class PortierPanel extends HTMLElement {
         this._zeichnen(); break;
       case "post-melden":
         await this._ws({ type: "portier/einstellungen", post_melden: !this._stand.einstellungen.post_melden }); break;
+      case "klingel-laut":
+        await this._ws({ type: "portier/einstellungen", klingel_laut: !this._stand.einstellungen.klingel_laut }); break;
       case "oeffnen-alle":
         await this._ws({ type: "portier/einstellungen", oeffnen_nur: null }); break;
       case "oeffnen-auswahl":

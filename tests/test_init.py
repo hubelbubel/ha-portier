@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import asyncio
 from datetime import datetime, timedelta
+import re
 from unittest.mock import AsyncMock, patch
+from urllib.parse import urljoin
 
 from freezegun.api import FrozenDateTimeFactory
 from homeassistant.components.camera import Image
+from homeassistant.components.frontend import DATA_PANELS
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.helpers import device_registry as dr
@@ -22,7 +25,7 @@ from pytest_homeassistant_custom_component.components.diagnostics import (
     get_diagnostics_for_config_entry,
 )
 
-from custom_components.portier.const import CONF_DEVICE, CONF_TALK, DOMAIN
+from custom_components.portier.const import CONF_DEVICE, CONF_TALK, DOMAIN, VERSION
 from custom_components.portier.coordinator import PortierCoordinator
 
 from .conftest import Esp
@@ -553,3 +556,24 @@ async def test_sprechkamera_in_stand_und_diagnose(
     diagnose = await get_diagnostics_for_config_entry(hass, hass_client, entry)
     # Die Kameras gibt es im Test nur als Zustand: Der Grund steht dabei, statt dass etwas abbricht
     assert set(diagnose["portier"]["kameras"]) == {"camera.haustuer", "camera.hof"}
+
+
+async def test_alle_dateien_des_panels_mit_version_im_pfad(
+    hass: HomeAssistant, loaded: MockConfigEntry, hass_client_no_auth
+) -> None:
+    """Nach einem Update darf kein Teil des Panels aus dem Zwischenspeicher der alten Version kommen."""
+    adresse = hass.data[DATA_PANELS]["portier"].config["_panel_custom"]["module_url"]
+    client = await hass_client_no_auth()
+    offen, gesehen = [adresse], set()
+    while offen:
+        url = offen.pop()
+        if url in gesehen:
+            continue
+        gesehen.add(url)
+        assert f"/{VERSION}/" in url
+        antwort = await client.get(url)
+        assert antwort.status == 200, url
+        offen += [urljoin(url, teil) for teil in re.findall(r'from "(\.[^"]+)"', await antwort.text())]
+    assert {url.rsplit("/", 1)[1] for url in gesehen} == {
+        "portier-panel.js", "logik.js", "live.js", "design.js", "bilder.js",
+    }

@@ -1,5 +1,9 @@
 # Änderungen
 
+## 0.8.2 – 25.12.2026
+
+- Behoben: Nach einem Update blieb Portier manchmal ganz weiß, weil die App noch Teile der vorigen Version im Zwischenspeicher hatte. Jede Version lädt jetzt alle ihre Dateien neu.
+
 ## 0.8.1 – 25.12.2026
 
 - Klingelmeldung mit Vorschaubild: Ist die Kamera an der Haustür zu langsam, zeigt sie das Foto der Kamera zum Sprechen. Fehlt auch das, ergänzt Portier das Bild kurz danach ohne Ton in derselben Mitteilung.

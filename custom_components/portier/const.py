@@ -6,7 +6,7 @@ from datetime import timedelta
 from typing import Final
 
 DOMAIN: Final = "portier"
-VERSION: Final = "0.8.1"
+VERSION: Final = "0.8.2"
 
 CONF_DEVICE: Final = "device_id"
 CONF_CAMERA: Final = "camera"
@@ -18,7 +18,9 @@ CONF_MAILBOX: Final = "mailbox"
 DEMO: Final = "demo"
 
 PANEL_URL: Final = "portier"
-STATIC_URL: Final = "/portier_static"
+# Mit Version im Pfad: Das Panel lädt seine Teile (logik.js, live.js …) relativ nach. Ohne Version
+# mischte der Browser nach einem Update neue mit alten Dateien, und die Seite blieb weiß.
+STATIC_URL: Final = f"/portier_static/{VERSION}"
 BILD_URL: Final = "/api/portier/bild"
 
 STORE_VERSION: Final = 1

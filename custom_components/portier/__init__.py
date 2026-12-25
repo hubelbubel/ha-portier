@@ -27,7 +27,6 @@ from .const import (
     ISSUE_KEIN_EMPFAENGER,
     PANEL_URL,
     STATIC_URL,
-    VERSION,
 )
 from .coordinator import PortierConfigEntry, PortierCoordinator
 from .esp import finde
@@ -73,7 +72,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: PortierConfigEntry) -> b
         webcomponent_name="portier-panel",
         sidebar_title="Portier",
         sidebar_icon="mdi:door-closed-lock",
-        module_url=f"{STATIC_URL}/portier-panel.js?v={VERSION}",
+        module_url=f"{STATIC_URL}/portier-panel.js",
         require_admin=False,
         config={},
     )

@@ -51,6 +51,7 @@ async def async_get_config_entry_diagnostics(
             "personen": stand["personen"],
             "ohne_namen": stand["ohne_namen"],
             "fehlversuche": stand["fehlversuche"],
+            "letzte_klingelmeldung": coordinator.klingelmeldung,
             "anlernen": stand["anlernen"],
             "ereignisse": stand["ereignisse"][:EREIGNISSE],
             "einstellungen": stand["einstellungen"],

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import timedelta
+from datetime import datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
 from freezegun.api import FrozenDateTimeFactory
@@ -246,11 +246,15 @@ async def test_klingel_immer_mit_fotoserie_und_nachricht(
     assert len(nachrichten) == 1
     daten = nachrichten[0].data
     assert daten["title"] == "Es klingelt"
-    assert daten["data"]["image"] == f"/api/portier/bild/{e.id}"
-    assert daten["data"]["url"] == f"/portier?ansicht=live&ereignis={e.id}"
+    assert daten["data"]["image"] == f"/api/portier/bild/{e.id}.jpg"
+    assert daten["data"]["attachment"] == {"url": daten["data"]["image"], "content-type": "jpeg"}
+    assert (await (await hass_client()).get(daten["data"]["image"])).status == 200
+    zeit = int(datetime.fromisoformat(e.zeit).timestamp())
+    assert daten["data"]["url"] == f"/portier?ansicht=live&ereignis={e.id}&zeit={zeit}"
     assert daten["data"]["clickAction"] == daten["data"]["url"]
     assert daten["data"]["push"] == {"interruption-level": "time-sensitive"}
-    aktion = daten["data"]["actions"][0]
+    live, aktion = daten["data"]["actions"]
+    assert (live["action"], live["uri"]) == ("URI", daten["data"]["url"])
     assert aktion["authenticationRequired"] is True
 
     # Knopf in der Benachrichtigung öffnet die Tür
@@ -438,8 +442,9 @@ async def test_knopf_in_der_nachricht_nur_fuer_ausgewaehlte(
     with patch("custom_components.portier.coordinator.async_get_image", AsyncMock(return_value=BILD)):
         esp.setzen(hass, "klingel", "2026-12-15T08:01:00+00:00", event_type="ring")
         await hass.async_block_till_done()
-    aktion = nachrichten[hass_admin_user.id][0].data["data"]["actions"][0]["action"]
-    assert "actions" not in nachrichten[hass_read_only_user.id][0].data["data"]
+    aktion = nachrichten[hass_admin_user.id][0].data["data"]["actions"][-1]["action"]
+    ohne = nachrichten[hass_read_only_user.id][0].data["data"]
+    assert [a["action"] for a in ohne["actions"]] == ["URI"]
     # Auch ein Knopf aus einer älteren Nachricht öffnet dann nicht mehr
     for user, anzahl in ((hass_read_only_user, 0), (hass_admin_user, 1)):
         hass.bus.async_fire("mobile_app_notification_action", {"action": aktion}, context=Context(user_id=user.id))
@@ -472,8 +477,48 @@ async def test_langsames_foto_haelt_die_klingel_nicht_auf(
         assert nachrichten[0].data["data"]["entity_id"] == "camera.haustuer"
         fertig.set()
         await hass.async_block_till_done()
-    assert v.ereignisse[0].bilder == 3
-    assert len(nachrichten) == 1
+    e = v.ereignisse[0]
+    assert e.bilder == 3
+    # Das Bild kommt still in dieselbe Nachricht nach
+    assert len(nachrichten) == 2
+    erste, zweite = (n.data["data"] for n in nachrichten)
+    assert zweite["tag"] == erste["tag"]
+    assert zweite["image"] == f"/api/portier/bild/{e.id}.jpg"
+    assert zweite["push"]["sound"] == "none"
+    assert portier(loaded).klingelmeldung["vorschau"] == "keine"
+
+
+async def test_vorschau_von_der_sprechkamera_wenn_die_andere_zu_langsam_ist(
+    hass: HomeAssistant, loaded: MockConfigEntry, esp: Esp
+) -> None:
+    p = portier(loaded)
+    p.sprechkamera = "camera.hof"
+    p.verzeichnis.einstellungen.benachrichtigen = ["mobile_app_handy"]
+    nachrichten = async_mock_service(hass, "notify", "mobile_app_handy")
+    fertig = asyncio.Event()
+
+    async def bild(_hass: HomeAssistant, kamera: str, **_kwargs: object) -> Image:
+        if kamera == "camera.haustuer":
+            await fertig.wait()
+        return BILD
+
+    with (
+        patch("custom_components.portier.coordinator.async_get_image", bild),
+        patch("custom_components.portier.coordinator.KLINGEL_FOTO_WARTEN", 0.3),
+    ):
+        esp.setzen(hass, "klingel", "2026-12-15T08:01:00+00:00", event_type="ring")
+        async with asyncio.timeout(5):
+            while not nachrichten:  # noqa: ASYNC110
+                await asyncio.sleep(0.02)
+        fertig.set()
+        await hass.async_block_till_done()
+    e = p.verzeichnis.ereignisse[0]
+    assert [n.data["data"]["image"] for n in nachrichten] == [f"/api/portier/bild/{e.id}_9.jpg"]
+    assert p.klingelmeldung["vorschau"] == "sprechkamera"
+    ersatz = p.bildpfad(e.id, 9)
+    assert ersatz.is_file()
+    await p.ereignis_loeschen(e.id)
+    assert not ersatz.exists()
 
 
 async def test_klingel_laut_und_ohne_kamera(

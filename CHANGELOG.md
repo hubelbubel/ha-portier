@@ -1,5 +1,12 @@
 # Änderungen
 
+## 0.8.1 – 25.12.2026
+
+- Klingelmeldung mit Vorschaubild: Ist die Kamera an der Haustür zu langsam, zeigt sie das Foto der Kamera zum Sprechen. Fehlt auch das, ergänzt Portier das Bild kurz danach ohne Ton in derselben Mitteilung.
+- Neuer Knopf „Live ansehen und sprechen“, wenn du die Klingelmeldung gedrückt hältst.
+- Ein Tipp auf die Klingelmeldung öffnet das Live-Bild sofort, auch wenn Portier schon offen war und die App erst wieder verbindet.
+- Öffnest du Portier bis 2 Minuten nach dem Klingeln, erscheint das Live-Bild von selbst.
+
 ## 0.8.0 – 23.12.2026
 
 - Neu: Live-Bild der Haustür mit Gegensprechen. Ein Tipp auf die Klingelmeldung öffnet es direkt, sonst unter Klingel → „Live ansehen“. Darunter: Ton, Sprechen und Tür öffnen.

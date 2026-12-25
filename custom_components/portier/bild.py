@@ -9,7 +9,7 @@ from homeassistant.components.http import KEY_HASS, HomeAssistantView
 
 from .const import BILD_URL, DOMAIN
 
-ID = re.compile(r"([0-9a-f]{12})(?:_([1-9]))?")
+ID = re.compile(r"([0-9a-f]{12})(?:_([1-9]))?(?:\.jpg)?")
 
 
 class BildView(HomeAssistantView):

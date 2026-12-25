@@ -97,10 +97,13 @@ Fehlt etwas davon, nennt die Seite den Grund und der Knopf bleibt gesperrt; das 
 
 | Klingelmeldung | Wert |
 |---|---|
-| Wartet auf das erste Foto | höchstens 2 s, danach kommt sie ohne gespeichertes Foto |
+| Wartet auf das erste Foto | höchstens 2 s |
+| Vorschaubild | Kamera an der Haustür; ist sie zu langsam, die Kamera zum Sprechen; fehlt auch das, wird das Bild ohne Ton nachgereicht (nicht bei „Laut, auch wenn stumm“, weil das iPhone kritische Mitteilungen nicht ersetzt) |
 | Dringlichkeit auf dem iPhone | zeitkritisch |
 | „Laut, auch wenn stumm“ (unter Sicherheit, ab Werk aus) | kritische Mitteilung mit voller Lautstärke (iPhone) bzw. Alarmkanal (Android) |
 | Tipp darauf | bis 10 Minuten nach dem Klingeln das Live-Bild, danach die Fotos dieses Klingelns |
+| Gedrückt halten | Knöpfe „Live ansehen und sprechen“ und „Tür öffnen“ |
+| Portier ohne die Meldung öffnen | bis 2 Minuten nach dem Klingeln ebenfalls das Live-Bild |
 
 ## Türschloss (Nuki)
 
@@ -233,4 +236,4 @@ Geschwärzt sind IP- und MAC-Adressen, Zugangsdaten, E-Mail-Adressen und Standor
 
 ## Stand
 
-Version 0.8.0.
+Version 0.8.1.

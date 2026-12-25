@@ -41,6 +41,7 @@ from . import geraet as g
 from .const import (
     ANLERN_SCANS,
     AUFRAEUMEN_INTERVALL,
+    BILD_URL,
     DOMAIN,
     ISSUE_KEIN_EMPFAENGER,
     KAPAZITAET_STANDARD,
@@ -66,6 +67,7 @@ ANLERN_ZEITLIMIT = 90  # Sekunden ohne Rückmeldung
 KLINGEL_SERIE = (0, 2, 5)  # Sekunden nach dem Klingeln, zu denen ein Foto entsteht
 KLINGEL_FOTO_WARTEN = 2.0  # Sekunden: länger hält ein langsames Foto die Nachricht nicht auf
 SUMMER_PRUEFEN = 3  # Sekunden: so lange auf ein Finger-Ereignis warten, bevor „über HA“ zählt
+ERSATZ_NUMMER = 9  # Dateinummer für das Foto der Sprechkamera, steht nicht im Protokoll
 AKTION_OEFFNEN = "PORTIER_OEFFNEN_"
 POST_SERIE = (0, 2)  # Sekunden: Fotos, wenn Post kommt (Bote noch am Briefkasten)
 FINGER_WARTEN = 2.0  # Sekunden: so lange auf die Nummer des Fingers warten
@@ -129,6 +131,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         self.verzeichnis = g.Verzeichnis()
         self.anlernen: Anlernen | None = None
         self.letztes: g.Ereignis | None = None
+        self.klingelmeldung: dict[str, Any] | None = None  # für die Diagnose
         self._store: Store[dict[str, Any]] = Store(
             hass, STORE_VERSION, f"{DOMAIN}.{entry.entry_id}"
         )
@@ -152,7 +155,10 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         return self.bildordner / f"{name}.jpg"
 
     def bildpfade(self, eintrag: g.Ereignis) -> list[Path]:
-        return [self.bildpfad(eintrag.id, n) for n in range(max(eintrag.bilder, 1))]
+        nummern = [*range(max(eintrag.bilder, 1))]
+        if eintrag.art == g.KLINGEL:
+            nummern.append(ERSATZ_NUMMER)
+        return [self.bildpfad(eintrag.id, n) for n in nummern]
 
     # --- Start und Ende -------------------------------------------------------------
 
@@ -465,14 +471,46 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
 
     async def _klingel_fotos(self, eintrag: g.Ereignis) -> None:
         """Beim Klingeln zählt jede Sekunde: Braucht die Kamera für das erste Foto zu lange,
-        geht die Nachricht ohne Foto raus. Im Protokoll stehen die Fotos trotzdem."""
+        nimmt die Nachricht das der Sprechkamera. Fehlt auch das, geht sie ohne Foto raus und
+        wird still ergänzt, sobald eines da ist. Im Protokoll stehen die Fotos trotzdem."""
+        start = self.hass.loop.time()
         erstes = asyncio.Event()
         serie = self.hass.async_create_task(self._serie_mit_start(eintrag, erstes))
+        ersatz = self.hass.async_create_task(self._ersatzfoto(eintrag))
         with contextlib.suppress(TimeoutError):
             async with asyncio.timeout(KLINGEL_FOTO_WARTEN):
                 await erstes.wait()
-        await self._benachrichtigen(eintrag)
+                if not eintrag.bild:
+                    await asyncio.shield(ersatz)
+
+        def vorschau() -> int | None:
+            if eintrag.bild:
+                return 0
+            return ERSATZ_NUMMER if ersatz.done() and ersatz.result() else None
+
+        nummer = vorschau()
+        self.klingelmeldung = {
+            "zeit": eintrag.zeit,
+            "vorschau": {0: "haustuer", ERSATZ_NUMMER: "sprechkamera", None: "keine"}[nummer],
+            "nach_s": round(self.hass.loop.time() - start, 1),
+        }
+        await self._benachrichtigen(eintrag, nummer)
+        # iPhones ersetzen kritische Mitteilungen nicht, dort käme eine zweite dazu
+        if nummer is None and not self.verzeichnis.einstellungen.klingel_laut:
+            await erstes.wait()
+            if not eintrag.bild:
+                await ersatz
+            if (nummer := vorschau()) is not None and self.verzeichnis.finde(eintrag.id):
+                self.klingelmeldung["nachgereicht_s"] = round(self.hass.loop.time() - start, 1)
+                await self._benachrichtigen(eintrag, nummer, nachtrag=True)
         await serie
+        await ersatz
+
+    async def _ersatzfoto(self, eintrag: g.Ereignis) -> bool:
+        """Foto der Sprechkamera, nur für die Vorschau in der Nachricht."""
+        if not self.sprechkamera or self.sprechkamera == self.kamera:
+            return False
+        return await self._foto_speichern(eintrag, ERSATZ_NUMMER, self.sprechkamera)
 
     async def _serie_mit_start(self, eintrag: g.Ereignis, erstes: asyncio.Event) -> None:
         """Fotoserie beim Klingeln; `erstes` meldet, dass das erste Foto da oder gescheitert ist."""
@@ -542,10 +580,18 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
 
     async def _foto(self, eintrag: g.Ereignis, nummer: int) -> bool:
         assert self.kamera is not None
+        if not await self._foto_speichern(eintrag, nummer, self.kamera):
+            return False
+        eintrag.bild = True
+        eintrag.bilder = max(eintrag.bilder, nummer + 1)
+        self.geaendert()
+        return True
+
+    async def _foto_speichern(self, eintrag: g.Ereignis, nummer: int, kamera: str) -> bool:
         try:
-            bild = await async_get_image(self.hass, self.kamera, timeout=10)
+            bild = await async_get_image(self.hass, kamera, timeout=10)
         except HomeAssistantError as err:
-            _LOGGER.warning("Kein Foto von %s: %s", self.kamera, err)
+            _LOGGER.warning("Kein Foto von %s: %s", kamera, err)
             return False
         pfad = self.bildpfad(eintrag.id, nummer)
 
@@ -554,12 +600,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             pfad.write_bytes(bild.content)
 
         await self.hass.async_add_executor_job(schreiben)
-        if self.verzeichnis.finde(eintrag.id) is None:
-            return False
-        eintrag.bild = True
-        eintrag.bilder = max(eintrag.bilder, nummer + 1)
-        self.geaendert()
-        return True
+        return self.verzeichnis.finde(eintrag.id) is not None
 
     # --- Benachrichtigungen ---------------------------------------------------------
 
@@ -640,7 +681,11 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             return titel, f"Von {eintrag.wer or 'Home Assistant'} · {uhr}"
         return titel, f"{eintrag.wer or 'Am Schloss'} · {uhr}"
 
-    async def _benachrichtigen(self, eintrag: g.Ereignis) -> None:
+    async def _benachrichtigen(
+        self, eintrag: g.Ereignis, foto: int | None = None, *, nachtrag: bool = False
+    ) -> None:
+        """`foto`: Nummer des Vorschaubilds, sonst das erste Foto des Ereignisses.
+        `nachtrag`: ersetzt dieselbe Nachricht ohne Ton, jetzt mit Bild."""
         einst = self.verzeichnis.einstellungen
         alarm = eintrag.art == g.TUER and eintrag.bewertung == g.TUER_EINBRUCH
         gewaehlt = (
@@ -657,14 +702,22 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         if eintrag.art == g.KLINGEL:
             ansicht = "live" if self.kamera or self.sprechkamera else "klingel"
         link = f"/{PANEL_URL}?ansicht={ansicht}&ereignis={eintrag.id}"
+        if ansicht == "live":
+            # Damit das Panel das Alter kennt, ohne erst das Protokoll laden zu müssen
+            link += f"&zeit={int(datetime.fromisoformat(eintrag.zeit).timestamp())}"
         daten: dict[str, Any] = {
             "url": link,
             "clickAction": link,
             "group": DOMAIN,
             "tag": f"{DOMAIN}-{eintrag.id}",
         }
-        if eintrag.bild:
-            daten["image"] = f"/api/{DOMAIN}/bild/{eintrag.id}"
+        if foto is None and eintrag.bild:
+            foto = 0
+        if foto is not None:
+            # Endung und Typ nennen: Daran erkennt das iPhone, dass es eine Vorschau zeigen kann
+            bild = f"{BILD_URL}/{eintrag.id}{f'_{foto}' if foto else ''}.jpg"
+            daten["image"] = bild
+            daten["attachment"] = {"url": bild, "content-type": "jpeg"}
         elif eintrag.art == g.KLINGEL and self.kamera:
             daten["entity_id"] = self.kamera  # Foto kam zu spät: Die App holt das Bild selbst
         if eintrag.art == g.KLINGEL:
@@ -678,15 +731,24 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             daten["ttl"] = 0
             daten["priority"] = "high"
             daten["channel"] = "alarm_stream"
+        if nachtrag:
+            daten["push"] = {"interruption-level": "time-sensitive", "sound": "none"}
+            daten["alert_once"] = True  # Android
+        if ansicht == "live":
+            # Ein Tipp aufs Bild der gedrückt gehaltenen Mitteilung führt nirgends hin
+            daten["actions"] = [
+                {"action": "URI", "title": "Live ansehen und sprechen", "uri": link}
+            ]
+        ohne_knopf = dict(daten)
         if eintrag.art == g.KLINGEL and self.esp and "tueroeffner" in self.esp.entitaeten:
             daten["actions"] = [
+                *daten.get("actions", []),
                 {
                     "action": f"{AKTION_OEFFNEN}{eintrag.id}",
                     "title": "Tür öffnen",
                     "authenticationRequired": True,
-                }
+                },
             ]
-        ohne_knopf = {k: v for k, v in daten.items() if k != "actions"}
         verfuegbar = self.notify_dienste()
         if alarm and self.alarm_ohne_empfaenger():
             _LOGGER.warning("Tür ohne Zugang geöffnet, aber kein gewähltes Handy ist erreichbar")
@@ -935,7 +997,9 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         self.geaendert()
 
     async def _bilder_loeschen(self, eintraege: list[g.Ereignis]) -> None:
-        pfade = [pfad for e in eintraege if e.bild for pfad in self.bildpfade(e)]
+        pfade = [
+            pfad for e in eintraege if e.bild or e.art == g.KLINGEL for pfad in self.bildpfade(e)
+        ]
         for e in eintraege:
             e.bild = False
             e.bilder = 0

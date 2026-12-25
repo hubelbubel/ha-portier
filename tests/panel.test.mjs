@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  bandProzent, beschreibung, direktlink, filtern, geraeteName, klingelZahlen, gruppieren, liveKameras, sprechHindernis, tagName, tagesZahlen, tuerZustand, zahlenText, zusammenfassen,
+  bandProzent, beschreibung, direktlink, filtern, geradeGeklingelt, geraeteName, klingelZahlen, gruppieren, liveKameras, sprechHindernis, tagName, tagesZahlen, tuerZustand, zahlenText, zusammenfassen,
 } from "../custom_components/portier/frontend/logik.js";
 
 const jetzt = new Date(2026, 11, 15, 9, 0);
@@ -166,6 +166,17 @@ test("Klingelmeldung öffnet das Live-Bild, nach 10 Minuten die Fotos", () => {
   assert.deepEqual(direktlink("?ansicht=live&ereignis=k", ereignisse, nach(1)), { ansicht: "klingel", ereignis: null, live: true });
   assert.deepEqual(direktlink("?ansicht=live&ereignis=k", ereignisse, nach(11)), { ansicht: "klingel", ereignis: "k" });
   assert.equal(direktlink("?ansicht=live", ereignisse, nach(1)).live, true);
+  // Mit Zeit im Link zählt das Alter auch, wenn das Protokoll das Klingeln noch nicht kennt
+  const zeit = nach(0).getTime() / 1000;
+  assert.equal(direktlink(`?ansicht=live&ereignis=neu&zeit=${zeit}`, [], nach(1)).live, true);
+  assert.deepEqual(direktlink(`?ansicht=live&ereignis=neu&zeit=${zeit}`, [], nach(11)), { ansicht: "klingel", ereignis: "neu" });
+});
+
+test("Portier kurz nach dem Klingeln geöffnet: höchstens 2 Minuten", () => {
+  const nach = (min) => new Date(2026, 11, 15, 8, 15 + min);
+  assert.equal(geradeGeklingelt(ereignisse, nach(1)), "k");
+  assert.equal(geradeGeklingelt(ereignisse, nach(3)), null);
+  assert.equal(geradeGeklingelt([], nach(1)), null);
 });
 
 test("Live-Bild nimmt beide Kameras und spricht über die zweite", () => {

@@ -2,7 +2,7 @@
 // Ohne Build-Schritt: ein Web Component, Daten über die Websocket-Befehle `portier/*`.
 
 import {
-  FINGER_NAMEN, HAND, bandProzent, beschreibung, datumKurz, direktlink, filtern, geoeffnetNach, geraeteName,
+  FINGER_NAMEN, HAND, bandProzent, beschreibung, datumKurz, direktlink, filtern, geoeffnetNach, geradeGeklingelt, geraeteName,
   grossAnfang, gruppieren, initialen, klingelZahlen, liveKameras, oeffnet, schlossZustand, tagesZahlen, tuerNach, tuerZustand, uhrzeit,
   zahlenText, zusammenfassen,
 } from "./logik.js";
@@ -250,6 +250,11 @@ label.feld input{display:block;width:100%;margin-top:6px;height:52px;border-radi
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 `;
 
+// Übersteht, dass Home Assistant das Panel beim Zurückkehren in die App abhängt oder neu baut:
+// `bis` = so lange kommt das Live-Bild dann wieder, `erledigt` = dieses Klingeln wurde geschlossen
+const liveMerker = { bis: 0, erledigt: null };
+const LIVE_MERKEN_MS = 60 * 1000;
+
 class PortierPanel extends HTMLElement {
   constructor() {
     super();
@@ -307,11 +312,27 @@ class PortierPanel extends HTMLElement {
     }
     await this._laden();
     this._adresse = () => {
-      if (location.pathname.startsWith("/portier") && location.search) this._laden().then(() => this._direktlink());
+      if (!location.pathname.startsWith("/portier") || !location.search) return;
+      // Kommt die App aus dem Hintergrund, antwortet Home Assistant oft erst nach Sekunden.
+      // Das Live-Bild braucht das Protokoll nicht und öffnet deshalb sofort.
+      if (new URLSearchParams(location.search).get("ansicht") === "live") this._direktlink();
+      this._laden().then(() => this._direktlink());
     };
     window.addEventListener("location-changed", this._adresse);
     window.addEventListener("popstate", this._adresse);
     this._direktlink();
+    this._liveVonSelbst();
+  }
+
+  // Ohne Direktlink: Das Panel wurde gerade neu gebaut, oder jemand öffnet Portier kurz nach
+  // dem Klingeln (die App vergisst den Link manchmal, wenn sie erst starten muss).
+  _liveVonSelbst() {
+    if (!this._stand || !this._hass || !this.isConnected || this._live.offen || this._schicht) return;
+    const id = geradeGeklingelt(this._stand.ereignisse);
+    if (Date.now() > liveMerker.bis && (!id || id === liveMerker.erledigt)) return;
+    this._ansicht = "klingel";
+    this._zeichnen();
+    this._live.oeffnen(this._hass, this._stand);
   }
 
   _hoererAnmelden() {
@@ -344,7 +365,10 @@ class PortierPanel extends HTMLElement {
     // Parameter entfernen, damit Neuladen oder Zurück das Ereignis nicht erneut öffnet
     history.replaceState(history.state, "", location.pathname);
     this._zeichnen();
-    if (ziel.live) this._live.oeffnen(this._hass, this._stand);
+    if (ziel.live) {
+      liveMerker.bis = Date.now() + LIVE_MERKEN_MS;
+      this._live.oeffnen(this._hass, this._stand);
+    }
     else this._live.schliessen();
   }
 
@@ -956,7 +980,11 @@ class PortierPanel extends HTMLElement {
     switch (aktion) {
       case "ansicht": this._ansicht = wert; this._zeichnen(); this.shadowRoot.querySelector(".inhalt").scrollTop = 0; break;
       case "live": await this._live.oeffnen(this._hass, this._stand); break;
-      case "live-zu": this._live.schliessen(); break;
+      case "live-zu":
+        liveMerker.bis = 0;
+        liveMerker.erledigt = geradeGeklingelt(this._stand.ereignisse);
+        this._live.schliessen();
+        break;
       case "live-ton": this._live.tonUmschalten(); break;
       case "live-sprechen": await this._live.sprechenUmschalten(); break;
       case "filter": this._filter = wert; this._zeichnen(); break;

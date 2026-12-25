@@ -303,6 +303,14 @@ export function liveKameras({ kamera, sprechkamera }) {
 
 export const LIVE_GUELTIG_MS = 10 * 60 * 1000;
 
+export const GERADE_MS = 2 * 60 * 1000;
+
+// Das Klingeln, wenn es höchstens 2 Minuten her ist: Wer Portier dann öffnet, will an die Tür.
+export function geradeGeklingelt(ereignisse = [], jetzt = new Date()) {
+  const e = ereignisse.find((x) => x.art === "klingel");
+  return e && jetzt - new Date(e.zeit) <= GERADE_MS ? e.id : null;
+}
+
 // Direktlink, etwa aus einer Benachrichtigung: ?ansicht=klingel&ereignis=<id>
 // (ereignis=unbekannt: der neueste unbekannte Finger). Ohne Ansicht öffnet ein
 // Klingel-Ereignis die Klingel-Ansicht, alle anderen das Protokoll.
@@ -312,7 +320,8 @@ export function direktlink(suche, ereignisse = [], jetzt = new Date()) {
   const q = new URLSearchParams(suche);
   if (q.get("ansicht") === "live") {
     const e = ereignisse.find((x) => x.id === q.get("ereignis"));
-    if (e && jetzt - new Date(e.zeit) > LIVE_GUELTIG_MS) return { ansicht: "klingel", ereignis: e.id };
+    const zeit = Number(q.get("zeit")) * 1000 || (e && new Date(e.zeit));
+    if (zeit && jetzt - zeit > LIVE_GUELTIG_MS) return { ansicht: "klingel", ereignis: q.get("ereignis") };
     return { ansicht: "klingel", ereignis: null, live: true };
   }
   const ansichten = ["protokoll", "klingel", "personen", "sicherheit"];

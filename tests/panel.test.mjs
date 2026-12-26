@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  bandProzent, beschreibung, direktlink, filtern, geradeGeklingelt, geraeteName, klingelZahlen, gruppieren, liveKameras, sprechHindernis, tagName, tagesZahlen, tuerZustand, zahlenText, zusammenfassen,
+  anlageZustand, bandProzent, beschreibung, direktlink, filtern, geradeGeklingelt, geraeteName, klingelZahlen, gruppieren, liveKameras, nachBereich, restSekunden, sprechHindernis, tagName, tagesZahlen, tuerZustand, zahlenText, zusammenfassen,
 } from "../custom_components/portier/frontend/logik.js";
 
 const jetzt = new Date(2026, 11, 15, 9, 0);
@@ -205,4 +205,28 @@ test("Sprechen nennt den Grund, wenn es nicht geht", () => {
   assert.match(sprechHindernis({ ...gut, mikro: "denied" }), /gesperrt/);
   assert.match(sprechHindernis({ ...gut, strom: "hls" }), /WebRTC/);
   assert.match(sprechHindernis({ ...gut, kann: undefined }), /aufgebaut/);
+});
+
+test("Alarmanlage: Einträge im Protokoll und Zustand der Karte", () => {
+  const e = (aktion, mehr = {}) => beschreibung({ art: "anlage", aktion, ...mehr });
+  assert.deepEqual(e("bewegung", { ort: "Flur" }), { titel: "Bewegung im Haus", unter: "Flur · nur gemeldet", ton: "warn" });
+  assert.equal(e("alarm", { ort: "Küche" }).titel, "Alarm: Bewegung im Haus");
+  assert.equal(e("scharf", { wer: "Alex", quelle: "ha", ort: "Haustür offen" }).unter, "Alex · Haustür offen");
+  assert.equal(e("scharf").unter, "Automatisch, niemand zu Hause");
+  assert.equal(e("unscharf", { wer: "Alex", quelle: "zugang" }).unter, "Alex · Durch Zugang");
+  const tuer = { art: "tuer", bewertung: "einbruch", grund: "scharf", dauer: 4 };
+  assert.equal(beschreibung(tuer).unter, "Alarmanlage scharf, kein Finger · 4 s offen");
+  assert.equal(filtern([tuer, { art: "anlage" }, { art: "zugang" }], "anlage").length, 2);
+  const a = { zustand: "scharf", haustuer: true, melder: { x: true }, roboter_unterwegs: false };
+  assert.equal(anlageZustand(a).unter, "Überwacht: Haustür und 1 Bewegungsmelder.");
+  assert.match(anlageZustand({ ...a, roboter_unterwegs: true }).unter, /Saugroboter/);
+  assert.equal(anlageZustand({ zustand: "unscharf" }).an, false);
+  assert.equal(anlageZustand({ zustand: "alarm" }).ton, "fehler");
+});
+
+test("Restzeit und Gruppen nach Bereich", () => {
+  assert.equal(restSekunden(new Date(+jetzt + 41200).toISOString(), jetzt), 42);
+  assert.equal(restSekunden(new Date(+jetzt - 5000).toISOString(), jetzt), 0);
+  const g = nachBereich([{ id: 1, bereich: "Bad" }, { id: 2, bereich: "Bad" }, { id: 3, bereich: null }]);
+  assert.deepEqual(g.map((x) => [x.name, x.eintraege.length]), [["Bad", 2], ["Ohne Bereich", 1]]);
 });

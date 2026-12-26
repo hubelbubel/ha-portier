@@ -2,8 +2,8 @@
 // Ohne Build-Schritt: ein Web Component, Daten über die Websocket-Befehle `portier/*`.
 
 import {
-  FINGER_NAMEN, HAND, anwesenheitText, bandProzent, beschreibung, datumKurz, direktlink, filtern, fotoZeit, geoeffnetNach, geradeGeklingelt, geraeteName,
-  grossAnfang, gruppieren, initialen, klingelZahlen, liveKameras, oeffnet, schlossZustand, tagesZahlen, tuerNach, tuerZustand, uhrzeit,
+  FINGER_NAMEN, HAND, anlageZustand, anwesenheitText, bandProzent, beschreibung, datumKurz, dauerText, direktlink, filtern, fotoZeit, geoeffnetNach, geradeGeklingelt, geraeteName,
+  grossAnfang, gruppieren, initialen, klingelZahlen, liveKameras, nachBereich, oeffnet, restSekunden, schlossZustand, tagesZahlen, tuerNach, tuerZustand, uhrzeit,
   zahlenText, zusammenfassen,
 } from "./logik.js";
 import { BRUECKE, TOKENS } from "./design.js";
@@ -107,7 +107,7 @@ p.unter{margin:6px 4px 0;font-size:13px;color:var(--ds-text-2)}
 .geraet .name{font-size:22px;font-weight:600;line-height:1.2}
 .zustand{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:15px;font-weight:600}
 .zustand .punkt-z{width:8px;height:8px;border-radius:50%;background:currentColor;flex:none}
-.zustand.ok{color:var(--ds-ok)}.zustand.warn{color:var(--ds-warn)}.zustand.fehler{color:var(--ds-error)}
+.zustand.aus{color:var(--ds-text-2)}.zustand.ok{color:var(--ds-ok)}.zustand.warn{color:var(--ds-warn)}.zustand.fehler{color:var(--ds-error)}
 .kennzahl{margin-top:16px;font-size:48px;font-weight:600;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
 .kennzahl-text{margin-top:6px;font-size:13px;color:var(--ds-text-2)}
 .geraet-bild{grid-row:1/3;grid-column:2;width:124px;align-self:center}
@@ -243,6 +243,19 @@ label.feld input{display:block;width:100%;margin-top:6px;height:52px;border-radi
 .live-knopf.an{background:var(--ds-gold);color:var(--ds-on-gold)}
 .live-knopf.verbindet{animation:puls 1.2s ease-in-out infinite}
 .live-knopf:disabled{opacity:.45;cursor:default}
+.anlage{padding:18px 18px 18px 20px;margin:4px 0 10px}
+.anlage .reihe{display:flex;align-items:center;gap:14px}
+.anlage .reihe>div{flex:1;min-width:0}
+.anlage .name{font-size:18px;font-weight:600;line-height:1.2}
+.anlage p{margin:8px 0 0;font-size:13px;line-height:1.4;color:var(--ds-text-2)}
+.anlage p.warn{color:var(--ds-warn)}
+.anlage .knopf{width:auto;flex:none;padding:0 18px}
+.anlage.alarm{outline:2px solid var(--ds-error);outline-offset:-2px}
+.wahl-zeile{padding:10px 0;border-bottom:1px solid var(--ds-line)}.wahl-zeile:last-child{border-bottom:0}
+.wahl-zeile label{min-height:40px;display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:15px}
+.wahl-zeile small{display:block;font-size:12px;color:var(--ds-text-2);margin-top:2px}
+.wahl-zeile .chip{margin-top:8px;min-height:34px;padding:0 12px;font-size:13px}
+.zeile-knopf{width:100%;border:0;border-bottom:1px solid var(--ds-line);background:none;color:inherit;text-align:left;padding:12px 0}
 .detail-oeffnen{display:flex;align-items:center;gap:16px;margin-top:18px;padding:14px 16px}
 @keyframes blink{0%,100%{opacity:1}50%{opacity:.35}}
 @keyframes puls{0%,100%{opacity:.3}50%{opacity:1}}
@@ -431,6 +444,13 @@ class PortierPanel extends HTMLElement {
       finger_unbekannt: "Dieser Finger gehört keiner Person mehr.",
       name_fehlt: "Bitte einen Namen eingeben.",
       nicht_erlaubt: "Du darfst die Tür nicht über Portier öffnen.",
+      anlage_aus: "Die Alarmanlage ist ausgeschaltet.",
+      anlage_erst_unscharf: "Dafür muss die Alarmanlage unscharf sein.",
+      anlage_ohne_melder: "Es gibt nichts zu überwachen. Unter Sicherheit → Alarmanlage Bewegungsmelder wählen.",
+      pin_falsch: "Die PIN stimmt nicht.",
+      pin_gesperrt: "Zu viele falsche PINs. Warte eine Minute.",
+      pin_ungueltig: "Die PIN muss aus 4 bis 8 Ziffern bestehen.",
+      test_ohne_ziel: "Für diesen Test ist nichts ausgewählt.",
       unauthorized: "Dafür sind Administratorrechte nötig.",
     };
     this._melden(texte[err?.code] || err?.message || "Das hat nicht geklappt.");
@@ -473,6 +493,8 @@ class PortierPanel extends HTMLElement {
       tuer: zustandVon(this._stand.tuerkontakt),
       summerDauer: zustandVon(this._stand.entitaeten?.summer_dauer),
       schlossBatterie: sch ? zustandVon(sch.batterie) : undefined,
+      // In der Auswahl der Melder leuchtet mit, wer gerade Bewegung sieht
+      melder: this._schicht?.wahl === "melder" ? this._auswahl?.melder.map((m) => zustandVon(m.id)) : undefined,
     };
   }
 
@@ -495,6 +517,16 @@ class PortierPanel extends HTMLElement {
     this._schichtZeichnen();
     this._bilderLaden();
     this._live.zeichnen();
+    this._herunterzaehlen();
+  }
+
+  // Restzeit der Alarmanlage jede Sekunde nachführen, ohne neu zu zeichnen
+  _herunterzaehlen() {
+    clearTimeout(this._zaehler);
+    const ziel = this.shadowRoot.querySelector("[data-bis]");
+    if (!ziel || !this.isConnected) return;
+    ziel.textContent = `noch ${dauerText(restSekunden(ziel.dataset.bis))}`;
+    this._zaehler = setTimeout(() => this._herunterzaehlen(), 1000);
   }
 
   // --- Live-Bild und Gegensprechen (live.js) ----------------------------------------
@@ -535,10 +567,10 @@ class PortierPanel extends HTMLElement {
     const unter = tuerOffen + (zustand.unter || (letzter ? `Zuletzt <b>${uhrzeit(letzter.zeit)}</b> · ${esc(letzter.person || letzter.wer || "Finger " + letzter.finger_id)}` : "Noch kein Zugang"));
     const zahlen = tagesZahlen(s.ereignisse);
     const heute = s.ereignisse.filter((e) => new Date(e.zeit).toDateString() === new Date().toDateString() &&
-      (e.art !== "schloss" || oeffnet(e) || e.aktion === "blockiert") && (e.art !== "tuer" || e.bewertung === "einbruch"));
-    const farbe = { zugang: "var(--ds-ok)", unbekannt: "var(--ds-error)", abgelehnt: "var(--ds-error)", sperre: "var(--ds-error)", schloss: "var(--ds-gold)", tuer: "var(--ds-error)" };
+      (e.art !== "schloss" || oeffnet(e) || e.aktion === "blockiert") && (e.art !== "tuer" || e.bewertung === "einbruch") && (e.art !== "anlage" || ["alarm", "bewegung"].includes(e.aktion)));
+    const farbe = { zugang: "var(--ds-ok)", unbekannt: "var(--ds-error)", abgelehnt: "var(--ds-error)", sperre: "var(--ds-error)", schloss: "var(--ds-gold)", tuer: "var(--ds-error)", anlage: "var(--ds-error)" };
     const jetzt = bandProzent(new Date().toISOString());
-    let html = `<section class="karte geraet" aria-label="Haustür">
+    let html = `${this._anlageKarte()}<section class="karte geraet" aria-label="Haustür">
       <div><div class="name">Haustür</div><div class="zustand ${ton}"><span class="punkt-z"></span>${zustand.titel}</div>
         <div class="kennzahl">${zahlen.zugaenge}</div><div class="kennzahl-text">${zahlen.zugaenge === 1 ? "Zugang" : "Zugänge"} heute${zahlen.unbekannt ? ` · ${zahlen.unbekannt} unbekannt` : ""}${zahlen.klingeln ? ` · ${zahlen.klingeln}× geklingelt` : ""}${zahlen.post ? ` · Post ${uhrzeit(zahlen.post)}` : ""}</div></div>
       <div class="geraet-bild">${tuerBild(bildZustand)}</div>
@@ -554,6 +586,7 @@ class PortierPanel extends HTMLElement {
     if (s.schloss || s.ereignisse.some((e) => e.art === "schloss")) filter.push(["schloss", "Schloss"]);
     if (s.tuerkontakt || s.ereignisse.some((e) => e.art === "tuer")) filter.push(["tuer", "Tür"]);
     if (s.briefkasten || s.ereignisse.some((e) => e.art === "post")) filter.push(["post", "Post"]);
+    if (s.anlage?.aktiv || s.ereignisse.some((e) => e.art === "anlage")) filter.push(["anlage", "Alarmanlage"]);
     html += `<div class="chips filter" role="group" aria-label="Filter">${filter.map(([id, n]) =>
       `<button class="chip ${this._filter === id ? "an" : ""}" aria-pressed="${this._filter === id}" data-aktion="filter" data-wert="${id}">${n}</button>`).join("")}</div>`;
     const liste = zusammenfassen(filtern(s.ereignisse, this._filter));
@@ -595,6 +628,18 @@ class PortierPanel extends HTMLElement {
         ${rund("entriegeln", "entriegelt", "Entriegeln")}
         ${sch.kann_oeffnen ? rund("oeffnen", "tuer", "Öffnen") : ""}
       </div></section>`;
+  }
+
+  // Alarmanlage: Zustand und der eine Knopf, ganz oben im Protokoll
+  _anlageKarte() {
+    const a = this._stand.anlage;
+    if (!a?.aktiv) return "";
+    const z = anlageZustand(a);
+    return `<section class="karte anlage ${a.zustand === "alarm" ? "alarm" : ""}" aria-label="Alarmanlage" ${a.zustand === "alarm" ? 'role="alert"' : ""}>
+      <div class="reihe"><div><div class="name">Alarmanlage</div><div class="zustand ${z.ton}"><span class="punkt-z"></span>${z.titel}
+        ${a.zustand === "wird_scharf" ? `<span class="mono" data-bis="${a.bis}"></span>` : ""}</div></div>
+        <button class="knopf ${z.an ? "" : "haupt"}" data-aktion="anlage-schalten" data-wert="${z.an ? "unscharf" : "scharf"}">${icon("schild", 18)}${z.an ? "Unscharf" : "Scharf schalten"}</button></div>
+      <p>${z.unter}</p>${a.probleme.length ? `<p class="warn">${esc(a.probleme.join(", "))}: wird nicht überwacht.</p>` : ""}</section>`;
   }
 
   _haltenKnopf() {
@@ -721,11 +766,113 @@ class PortierPanel extends HTMLElement {
         <div class="zeile" style="min-height:56px"><span><span style="display:block">Fotos aufbewahren</span><span class="leise" style="font-size:12px">Nur lokal in Home Assistant</span></span>
         <select data-aktion="aufbewahrung" aria-label="Aufbewahrung" ${this._admin ? "" : "disabled"}>${tage.map((t) => `<option value="${t}" ${s.einstellungen.aufbewahrung_tage === t ? "selected" : ""}>${t} Tage</option>`).join("")}</select></div>` : ""}
     </section>`;
+    html += this._anlageSicherheit();
     html += this._summer();
     html += this._oeffnenDuerfen();
     html += this._nachrichten();
     html += this._nachlauf();
     return html;
+  }
+
+  _anlageSicherheit() {
+    const a = this._stand.anlage;
+    if (!a || (!a.aktiv && !this._admin)) return "";
+    return `<section class="karte zeilen" style="margin-top:10px" aria-label="Alarmanlage">
+      ${this._schalterZeile("anlage-aktiv", "Alarmanlage", "Bewegung im Haus oder die Haustür lösen aus, wenn du sie scharf schaltest. Mit Licht und auf Wunsch mit Ton.", a.aktiv)}
+      ${this._admin ? this._zeileKnopf("anlage-einrichten", "", "Einrichten und testen", "Bewegungsmelder, PIN, Licht und Ton") : ""}</section>`;
+  }
+
+  _zeileKnopf(aktion, wert, name, text) {
+    return `<button class="zeile zeile-knopf" data-aktion="${aktion}" data-wert="${wert}"><span><span style="display:block">${name}</span><span class="leise" style="display:block;font-size:12px;line-height:1.4">${esc(text)}</span></span><span class="leise">${icon("weiter", 18)}</span></button>`;
+  }
+
+  // Einstellungen der Alarmanlage (nur Administratoren)
+  _anlageEinrichten() {
+    const a = this._stand.anlage;
+    const w = this._auswahl;
+    let html = `<div class="kopf">${this._zurueckKnopf("Sicherheit")}</div><div class="inhalt"><h1 class="titel">Alarmanlage</h1>
+      <p class="unter">${a.aktiv ? `Eingeschaltet, zurzeit ${anlageZustand(a).titel.toLowerCase()}` : "Ausgeschaltet. Einrichten und testen geht schon."}</p>`;
+    if (!w) return `${html}<div class="leer">Wird geladen …</div></div>`;
+    const wahl = (feld, name, text, werte, wert, form) => `<div class="zeile lang"><span><span style="display:block">${name}</span><span class="leise" style="display:block;font-size:12px;line-height:1.4">${text}</span></span>
+      <select data-anlage="${feld}" aria-label="${name}">${[...new Set([...werte, wert])].sort((x, y) => x - y).map((x) => `<option value="${x}" ${x === wert ? "selected" : ""}>${form(x)}</option>`).join("")}</select></div>`;
+    const abschnitt = (name, inhalt) => `<h2 class="gruppe">${name}</h2><section class="karte zeilen" aria-label="${name}">${inhalt}</section>`;
+    const test = (was, name) => {
+      const an = a.test[was];
+      return `<div style="padding:14px 0"><button class="knopf" data-aktion="anlage-test" data-wert="${was}" data-an="${an ? "" : "1"}" ${a.zustand === "unscharf" ? "" : "disabled"}>${an ? "Test stoppen" : `${name} testen, 10 Sekunden`}</button></div>`;
+    };
+    const anzahl = (n, eins, viele) => (n === 1 ? `1 ${eins}` : `${n} ${viele}`);
+    const melder = Object.keys(a.melder).length;
+    const pausen = Object.values(a.melder).filter(Boolean).length;
+    html += abschnitt("Überwachen", `
+      ${this._zeileKnopf("anlage-liste", "melder", "Bewegungsmelder im Haus", melder
+        ? `${melder} gewählt${w.roboter.length ? ` · ${pausen} mit Pause bei Saugroboter` : ""}` : "Noch keiner gewählt")}
+      <div class="zeile"><span>Haustür</span><span class="wert">${this._stand.tuerkontakt ? "Immer dabei" : "Kein Türkontakt"}</span></div>`);
+    html += `<p class="unter" style="line-height:1.45">Die erste Bewegung wird nur gemeldet. Eine weitere innerhalb von 10 Minuten ist ein Alarm, die Haustür ohne Finger oder Schloss sofort.</p>`;
+    html += abschnitt("Scharf und unscharf", `
+      ${wahl("verzoegerung", "Zeit zum Hinausgehen", "Vom Einschalten bis scharf", [0, 30, 60, 90, 120, 180, 300], a.verzoegerung, (x) => (x ? dauerText(x) : "Sofort"))}
+      ${this._zeileKnopf("anlage-pin", "", "PIN", a.pin_gesetzt ? "Gesetzt. Nötig zum Unscharfschalten in Portier und auf dem Dashboard" : "Keine. Jeder angemeldete Benutzer kann unscharf schalten")}
+      ${a.pin_gesetzt ? this._schalterZeile("pin_scharf", "PIN auch zum Scharfschalten", "Sonst nur zum Unscharfschalten", a.pin_scharf, "anlage") : ""}
+      ${this._schalterZeile("automatisch", "Automatisch scharf", `Wenn 5 Minuten lang niemand zu Hause ist. ${esc(anwesenheitText(this._stand.anwesenheit))}`, a.automatisch, "anlage")}`);
+    html += '<p class="unter" style="line-height:1.45">Unscharf wird sie auch durch Finger, Türsummer und Schloss. Während eines Alarms zählen nur Finger und PIN.</p>';
+    const blinken = w.licht.filter((l) => !a.licht_ohne.includes(l.id)).length;
+    html += abschnitt("Alarm", wahl("dauer", "Dauer", "Danach enden Licht und Ton, die Anlage bleibt scharf", [30, 60, 120, 180, 300, 600], a.dauer, dauerText));
+    html += abschnitt("Licht", `
+      ${this._schalterZeile("licht", "Lampen blinken", "Farbige in Rot. Danach leuchtet alles wieder wie vorher.", a.licht, "anlage")}
+      ${this._zeileKnopf("anlage-liste", "licht", "Lampen", `${blinken} von ${w.licht.length} blinken mit`)}
+      ${test("licht", "Licht")}`);
+    const stufen = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100];
+    html += abschnitt("Ton", `
+      ${this._zeileKnopf("anlage-liste", "lautsprecher", "Lautsprecher", a.lautsprecher.length ? `${anzahl(a.lautsprecher.length, "Lautsprecher", "Lautsprecher")} gewählt` : "Keiner gewählt, der Alarm bleibt stumm")}
+      ${wahl("lautstaerke", "Lautstärke", "Gilt auch für den Test. Danach wie vorher", stufen, a.lautstaerke, (x) => `${x} %`)}
+      ${test("ton", "Ton")}`);
+    return `${html}</div>`;
+  }
+
+  _anlageListe(s) {
+    const a = this._stand.anlage;
+    const w = this._auswahl;
+    const [titel, text, leer] = {
+      melder: ["Bewegungsmelder", "Nur Melder im Haus wählen, die draußen weglassen. Wer gerade Bewegung sieht, ist gekennzeichnet; so findest du den richtigen.", "Home Assistant kennt keine Bewegungsmelder."],
+      licht: ["Lampen", "Neue Lampen blinken von selbst mit. Schalte aus, was nicht mitmachen soll, etwa Relais mit angeschlossenen Geräten.", "Home Assistant kennt keine Lampen."],
+      lautsprecher: ["Lautsprecher", "Sie müssen Dateien aus dem Heimnetz abspielen können. Ob das klappt, zeigt der Test.", "Home Assistant kennt keine passenden Lautsprecher."],
+    }[s.wahl];
+    const liste = w[s.wahl];
+    const an = (id) => (s.wahl === "melder" ? id in a.melder : s.wahl === "licht" ? !a.licht_ohne.includes(id) : a.lautsprecher.includes(id));
+    const roboter = s.wahl === "melder" && w.roboter.length;
+    let html = `<div class="kopf">${this._zurueckKnopf("Alarmanlage")}</div><div class="inhalt"><h1 class="titel">${titel}</h1><p class="unter" style="line-height:1.45">${text}</p>
+      ${roboter ? `<p class="unter" style="line-height:1.45">„Pause bei Saugroboter“: Der Melder zählt nicht, solange ${esc(w.roboter.join(" oder "))} fährt, und 2 Minuten danach.</p>` : ""}`;
+    if (!liste.length) html += `<div class="leer">${leer}</div>`;
+    for (const g of nachBereich(liste)) {
+      html += `<h2 class="gruppe">${esc(g.name)}</h2><section class="karte zeilen">${g.eintraege.map((e) => {
+        const regt = s.wahl === "melder" && this._hass.states[e.id]?.state === "on";
+        const neben = !e.da ? "Nicht erreichbar" : regt ? '<b style="color:var(--ds-gold-text)">Sieht gerade Bewegung</b>' : "";
+        return `<div class="wahl-zeile"><label><span>${esc(e.name)}${neben ? `<small>${neben}</small>` : ""}</span>
+          <input type="checkbox" role="switch" class="schalter" data-liste="${s.wahl}" data-wert="${esc(e.id)}" ${an(e.id) ? "checked" : ""}></label>
+          ${roboter && an(e.id) ? `<button class="chip wahl ${a.melder[e.id] ? "an" : ""}" aria-pressed="${a.melder[e.id]}" data-aktion="melder-pause" data-wert="${esc(e.id)}">${a.melder[e.id] ? icon("haken", 14) : ""}Pause bei Saugroboter</button>` : ""}</div>`;
+      }).join("")}</section>`;
+    }
+    return `${html}</div>`;
+  }
+
+  // PIN eingeben (schalten) oder festlegen
+  _pin(s) {
+    const setzen = s.typ === "pin-setzen";
+    const a = this._stand.anlage;
+    const feld = (name, text) => `<label class="feld">${text}<input name="${name}" type="password" inputmode="numeric" pattern="[0-9]{4,8}" minlength="4" maxlength="8" required autocomplete="off" title="4 bis 8 Ziffern"></label>`;
+    return `<div class="kopf">${this._zurueckKnopf(setzen ? "Alarmanlage" : "Zurück")}</div><div class="inhalt">
+      <h1 class="titel">${setzen ? (a.pin_gesetzt ? "PIN ändern" : "PIN festlegen") : s.scharf ? "Scharf schalten" : "Unscharf schalten"}</h1>
+      ${setzen ? '<p class="unter" style="line-height:1.45">4 bis 8 Ziffern. Sie gilt für Portier und für die Alarmkarte auf dem Dashboard. Gespeichert wird nur ein Prüfwert, die PIN lässt sich nicht mehr anzeigen.</p>' : ""}
+      <form data-form="${s.typ}">${feld("pin", "PIN")}${setzen ? feld("pin2", "PIN wiederholen") : ""}
+      <button class="knopf haupt" style="margin-top:24px" type="submit">${setzen ? "Speichern" : s.scharf ? "Scharf schalten" : "Unscharf schalten"}</button></form>
+      ${setzen && a.pin_gesetzt ? '<button class="knopf gefahr" style="margin-top:10px" data-aktion="pin-loeschen">PIN entfernen</button>' : ""}</div>`;
+  }
+
+  async _anlage(aenderung) {
+    await this._ws({ type: "portier/anlage/einstellungen", ...aenderung });
+  }
+
+  async _anlageSchalten(scharf, pin) {
+    await this._ws({ type: "portier/anlage/schalten", scharf, ...(pin ? { pin } : {}) });
   }
 
   // Haltedauer des Türsummers: normal am ESP („Summer Dauer“), leise in Portier
@@ -781,9 +928,9 @@ class PortierPanel extends HTMLElement {
       ${s.einstellungen.alarm_leer && (s.kamera || s.sprechkamera) ? this._schalterZeile("vorher-fotos", "Bilder von vor dem Öffnen", "Ist niemand zu Hause, merkt sich Portier etwa alle 5 Sekunden ein Bild im Arbeitsspeicher. Gespeichert werden sie nur bei einem Alarm. Bei Akku-Kameras besser ausschalten.", s.einstellungen.vorher_fotos) : ""}</section>`;
   }
 
-  _schalterZeile(aktion, name, text, an) {
+  _schalterZeile(aktion, name, text, an, daten = "aktion") {
     return `<label class="zeile lang"><span><span style="display:block">${name}</span><span class="leise" style="display:block;font-size:12px;line-height:1.4">${text}</span></span>
-      <input type="checkbox" role="switch" class="schalter" style="flex:none" data-aktion="${aktion}" ${an ? "checked" : ""} ${this._admin ? "" : "disabled"}></label>`;
+      <input type="checkbox" role="switch" class="schalter" style="flex:none" data-${daten}="${aktion}" ${an ? "checked" : ""} ${this._admin ? "" : "disabled"}></label>`;
   }
 
   _schlossFoto() {
@@ -831,15 +978,30 @@ class PortierPanel extends HTMLElement {
       ebene.innerHTML = "";
       return;
     }
+    // Mit dem Finger unscharf geschaltet, während die PIN-Eingabe offen war
+    if (s.typ === "pin" && !s.scharf && this._stand.anlage.zustand === "unscharf") {
+      this._schicht = null;
+      ebene.innerHTML = "";
+      return;
+    }
+    const kennung = `${s.typ} ${s.wahl || ""}`;
+    const gleich = ebene.dataset.kennung === kennung && ebene.firstElementChild;
+    ebene.dataset.kennung = kennung;
     // Eingabefelder beim Aktualisieren nicht überschreiben
-    if (s.typ === "person-bearbeiten" && ebene.querySelector("input")) return;
+    if (["person-bearbeiten", "pin", "pin-setzen"].includes(s.typ) && gleich) return;
     let html = "";
     if (s.typ === "detail") html = this._detail(s);
     else if (s.typ === "person") html = this._person(s);
     else if (s.typ === "person-bearbeiten") html = this._personBearbeiten(s);
     else if (s.typ === "anlernen") html = this._anlernen(s);
     else if (s.typ === "zuordnen") html = this._zuordnen(s);
-    ebene.innerHTML = `<div class="schicht" role="dialog" aria-modal="true"><div class="app">${html}</div></div>`;
+    else if (s.typ === "anlage") html = this._anlageEinrichten();
+    else if (s.typ === "anlage-liste") html = this._anlageListe(s);
+    else if (s.typ === "pin" || s.typ === "pin-setzen") html = this._pin(s);
+    // Nur neu gezeichnet: ohne Einblenden und an derselben Stelle
+    const scroll = gleich ? ebene.querySelector(".inhalt")?.scrollTop : 0;
+    ebene.innerHTML = `<div class="schicht" role="dialog" aria-modal="true"${gleich ? ' style="animation:none"' : ""}><div class="app">${html}</div></div>`;
+    if (scroll) ebene.querySelector(".inhalt").scrollTop = scroll;
     this._bilderLaden();
   }
 
@@ -852,8 +1014,8 @@ class PortierPanel extends HTMLElement {
     const n = Math.min(s.bild || 0, Math.max(0, (e.bilder || 1) - 1));
     const hauptbild = bildId && n ? `${bildId}_${n}` : bildId;
     let html = `<div class="kopf">${this._zurueckKnopf(s.zurueckText || "Protokoll")}<span style="flex:1"></span>${this._admin ? `<button class="ikon" data-aktion="eintrag-loeschen" data-wert="${e.id}" aria-label="Eintrag löschen">${icon("muell", 20)}</button>` : ""}</div>
-      <div class="inhalt"><div class="foto">${hauptbild ? `<img data-bild="${hauptbild}" alt="Foto der Kamera">` : `<span>${this._stand.kamera ? "Kein Foto" : "Keine Kamera eingerichtet"}</span>`}
-        <span class="marke-o" style="left:14px;bottom:14px">${datumKurz(e.zeit)} · ${uhrzeit(e.zeit)}${fotoZeit(e.foto_zeiten, n) ? ` · ${fotoZeit(e.foto_zeiten, n)}` : ""}</span>${b.ton === "warn" ? `<span class="badge">${{ unbekannt: "Unbekannt", schloss: "Blockiert", sperre: "Gesperrt", tuer: "Ohne Zugang" }[e.art] || "Abgelehnt"}</span>` : ""}</div>
+      <div class="inhalt">${e.art === "anlage" ? `<p class="unter mono">${datumKurz(e.zeit)} · ${uhrzeit(e.zeit)}</p>` : `<div class="foto">${hauptbild ? `<img data-bild="${hauptbild}" alt="Foto der Kamera">` : `<span>${this._stand.kamera ? "Kein Foto" : "Keine Kamera eingerichtet"}</span>`}
+        <span class="marke-o" style="left:14px;bottom:14px">${datumKurz(e.zeit)} · ${uhrzeit(e.zeit)}${fotoZeit(e.foto_zeiten, n) ? ` · ${fotoZeit(e.foto_zeiten, n)}` : ""}</span>${b.ton === "warn" ? `<span class="badge">${{ unbekannt: "Unbekannt", schloss: "Blockiert", sperre: "Gesperrt", tuer: "Ohne Zugang" }[e.art] || "Abgelehnt"}</span>` : ""}</div>`}
       ${e.bilder > 1 ? `<div class="serie" role="group" aria-label="Fotoserie">${Array.from({ length: e.bilder }, (_, i) =>
         `<button class="${i === n ? "an" : ""}" data-aktion="serie" data-wert="${i}" aria-label="Foto ${i + 1}${fotoZeit(e.foto_zeiten, i) ? `, ${fotoZeit(e.foto_zeiten, i)}` : ""}" aria-pressed="${i === n}"><img data-bild="${bildId}${i ? `_${i}` : ""}" alt=""></button>`).join("")}</div>` : ""}
       <h1 class="titel" style="margin-top:20px;font-size:24px${b.ton === "warn" ? ";color:var(--ds-error)" : ""}">${esc(b.titel)}</h1><p class="unter" style="font-size:14px">${esc(b.unter)}${e.konfidenz ? ` · Übereinstimmung ${e.konfidenz}` : ""}</p>`;
@@ -987,6 +1149,30 @@ class PortierPanel extends HTMLElement {
     const s = this._schicht;
     switch (aktion) {
       case "ansicht": this._ansicht = wert; this._zeichnen(); this.shadowRoot.querySelector(".inhalt").scrollTop = 0; break;
+      case "anlage-schalten": {
+        const scharf = wert === "scharf";
+        const a = this._stand.anlage;
+        if (a.pin_gesetzt && (!scharf || a.pin_scharf)) this._oeffnen({ typ: "pin", scharf });
+        else await this._anlageSchalten(scharf);
+        break;
+      }
+      case "anlage-einrichten":
+        this._oeffnen({ typ: "anlage" });
+        this._auswahl = await this._ws({ type: "portier/anlage/auswahl" });
+        this._schichtZeichnen();
+        break;
+      case "anlage-liste": this._oeffnen({ typ: "anlage-liste", wahl: wert, zurueck: { typ: "anlage" } }); break;
+      case "anlage-pin": this._oeffnen({ typ: "pin-setzen", zurueck: { typ: "anlage" } }); break;
+      case "anlage-test": await this._ws({ type: "portier/anlage/test", was: wert, an: !!ziel.dataset.an }); break;
+      case "melder-pause": {
+        const { melder } = this._stand.anlage;
+        await this._anlage({ melder: { ...melder, [wert]: !melder[wert] } });
+        break;
+      }
+      case "pin-loeschen":
+        if (!confirm("PIN entfernen? Danach kann jeder angemeldete Benutzer unscharf schalten.")) return;
+        await this._anlage({ pin: null });
+        this._oeffnen(s.zurueck); this._melden("PIN entfernt."); break;
       case "live": await this._live.oeffnen(this._hass, this._stand); break;
       case "live-zu":
         liveMerker.bis = 0;
@@ -1076,8 +1262,15 @@ class PortierPanel extends HTMLElement {
   }
 
   async _aenderung(e) {
-    const aktion = e.target.dataset?.aktion;
-    if (aktion === "aktiv") {
+    const { aktion, anlage, liste, wert } = e.target.dataset || {};
+    if (anlage) {
+      const neu = e.target.type === "checkbox" ? e.target.checked : Number(e.target.value);
+      await this._anlage({ [anlage]: neu }).catch(() => this._zeichnen());
+    } else if (liste) {
+      await this._listeAendern(liste, wert, e.target.checked).catch(() => this._zeichnen());
+    } else if (aktion === "anlage-aktiv") {
+      await this._anlage({ aktiv: e.target.checked }).catch(() => this._zeichnen());
+    } else if (aktion === "aktiv") {
       await this._hass.callService("switch", e.target.checked ? "turn_on" : "turn_off", { entity_id: this._stand.entitaeten.aktiv });
     } else if (aktion === "summer-dauer") {
       await this._hass.callService("number", "set_value", { entity_id: this._stand.entitaeten.summer_dauer, value: Number(e.target.value) });
@@ -1094,10 +1287,40 @@ class PortierPanel extends HTMLElement {
     }
   }
 
+  async _listeAendern(liste, id, an) {
+    const a = this._stand.anlage;
+    if (liste === "melder") {
+      const melder = { ...a.melder };
+      if (an) melder[id] = true;
+      else delete melder[id];
+      await this._anlage({ melder });
+    } else if (liste === "licht") {
+      await this._anlage({ licht_ohne: an ? a.licht_ohne.filter((x) => x !== id) : [...a.licht_ohne, id] });
+    } else {
+      await this._anlage({ lautsprecher: an ? [...a.lautsprecher, id] : a.lautsprecher.filter((x) => x !== id) });
+    }
+  }
+
   async _formSpeichern(form) {
     if (!form.reportValidity()) return;
     const daten = new FormData(form);
     const s = this._schicht;
+    if (s.typ === "pin") {
+      try {
+        await this._anlageSchalten(s.scharf, daten.get("pin"));
+        this._oeffnen(null);
+      } catch { form.reset(); /* gemeldet */ }
+      return;
+    }
+    if (s.typ === "pin-setzen") {
+      if (daten.get("pin") !== daten.get("pin2")) {
+        this._melden("Die beiden PINs sind verschieden.");
+        return;
+      }
+      await this._anlage({ pin: daten.get("pin") });
+      this._oeffnen(s.zurueck); this._melden("PIN gespeichert.");
+      return;
+    }
     const r = await this._ws({ type: "portier/person/speichern", ...(s.id ? { person_id: s.id } : {}), name: daten.get("name"), gueltig_bis: daten.get("gueltig_bis") || null });
     this._schicht = null;
     this._oeffnen({ typ: "person", id: r.person_id, finger: null });

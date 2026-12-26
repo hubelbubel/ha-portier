@@ -87,6 +87,7 @@ export function filtern(ereignisse, filter) {
   if (filter === "klingel") return ereignisse.filter((e) => e.art === "klingel");
   if (filter === "schloss") return ereignisse.filter((e) => e.art === "schloss");
   if (filter === "tuer") return ereignisse.filter((e) => e.art === "tuer");
+  if (filter === "anlage") return ereignisse.filter((e) => e.art === "anlage" || e.grund === "scharf");
   if (filter === "post") return ereignisse.filter((e) => e.art === "post");
   // Unter „Alle“ steht eine Öffnung nach Zugang schon beim Zugang („Tür gleich auf“)
   return ereignisse.filter((e) => !(e.art === "tuer" && e.bewertung === "ok" && e.bezug));
@@ -184,7 +185,7 @@ function tuerZusatz(e, ereignisse) {
 function tuerBeschreibung(e, ereignisse) {
   const offen = e.dauer != null ? ` · ${dauerText(e.dauer)} offen` : " · steht offen";
   if (e.bewertung === "einbruch") {
-    return { titel: "Tür ohne Zugang geöffnet", unter: `${e.grund === "leer" ? "Niemand zu Hause, kein Finger" : "Schloss war verriegelt, kein Finger"}${offen}`, ton: "warn" };
+    return { titel: "Tür ohne Zugang geöffnet", unter: `${{ leer: "Niemand zu Hause", scharf: "Alarmanlage scharf" }[e.grund] || "Schloss war verriegelt"}, kein Finger${offen}`, ton: "warn" };
   }
   if (e.bewertung === "ohne_zugang") {
     return { titel: "Tür geöffnet", unter: `Ohne Zugang davor, wohl von innen${offen}`, ton: "neutral" };
@@ -255,6 +256,8 @@ export function beschreibung(e, ereignisse = []) {
     }
     case "tuer":
       return tuerBeschreibung(e, ereignisse);
+    case "anlage":
+      return anlageBeschreibung(e);
     case "post":
       return { titel: "Post ist da", unter: `Briefkasten${e.bild ? " · mit Foto" : ""}`, ton: "neutral" };
     case "klingel": {
@@ -268,6 +271,52 @@ export function beschreibung(e, ereignisse = []) {
     default:
       return { titel: e.art, unter: "", ton: "neutral" };
   }
+}
+
+const ANLAGE_WOMIT = { ha: "Über Home Assistant", zugang: "Durch Zugang", schloss: "Durch das Türschloss" };
+
+function anlageBeschreibung(e) {
+  const wer = e.wer || (e.quelle === "ha" ? "Über Home Assistant" : null);
+  switch (e.aktion) {
+    case "alarm":
+      return { titel: "Alarm: Bewegung im Haus", unter: `${e.ort || "Bewegungsmelder"} · Alarmanlage ausgelöst`, ton: "warn" };
+    case "bewegung":
+      return { titel: "Bewegung im Haus", unter: `${e.ort || "Bewegungsmelder"} · nur gemeldet`, ton: "warn" };
+    case "scharf":
+      return { titel: "Alarmanlage scharf", unter: `${wer || "Automatisch, niemand zu Hause"}${e.ort ? ` · ${e.ort}` : ""}`, ton: "neutral" };
+    default:
+      return { titel: "Alarmanlage unscharf", unter: `${e.wer ? `${e.wer} · ` : ""}${ANLAGE_WOMIT[e.quelle] || "Ausgeschaltet"}`, ton: "neutral" };
+  }
+}
+
+// Sekunden bis `bis` (ISO), nie negativ
+export function restSekunden(bis, jetzt = new Date()) {
+  return bis ? Math.max(0, Math.ceil((new Date(bis) - jetzt) / 1000)) : 0;
+}
+
+// Zustand der Alarmanlage für ihre Karte. `an`: Der Knopf schaltet unscharf.
+export function anlageZustand(anlage) {
+  const melder = Object.keys(anlage.melder || {}).length;
+  const wacht = [anlage.haustuer && "Haustür", melder && `${melder} Bewegungsmelder`].filter(Boolean).join(" und ");
+  return {
+    unscharf: { titel: "Unscharf", ton: "aus", unter: "Nichts wird überwacht.", an: false },
+    wird_scharf: { titel: "Wird scharf", ton: "warn", unter: "Jetzt hinausgehen. Der Finger am Sensor bricht ab.", an: true },
+    scharf: { titel: "Scharf", ton: "ok", unter: anlage.roboter_unterwegs && Object.values(anlage.melder || {}).some(Boolean)
+      ? "Saugroboter unterwegs, markierte Melder pausieren." : `Überwacht: ${wacht}.`, an: true },
+    prueft: { titel: "Haustür offen", ton: "warn", unter: "Wartet auf Finger, Schloss oder PIN.", an: true },
+    alarm: { titel: "Alarm", ton: "fehler", unter: "Unscharf mit Finger oder hier.", an: true },
+  }[anlage.zustand] || { titel: "Unbekannt", ton: "fehler", unter: "", an: false };
+}
+
+// Einträge einer Auswahl nach Bereich gruppieren (kommen schon sortiert)
+export function nachBereich(eintraege) {
+  const gruppen = [];
+  for (const e of eintraege) {
+    const name = e.bereich || "Ohne Bereich";
+    if (gruppen.at(-1)?.name !== name) gruppen.push({ name, eintraege: [] });
+    gruppen.at(-1).eintraege.push(e);
+  }
+  return gruppen;
 }
 
 export function initialen(name) {

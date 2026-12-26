@@ -16,6 +16,7 @@ import probatio
 from . import geraet as g
 from .const import DOMAIN, SIGNAL_AKTUALISIERT
 from .coordinator import PortierCoordinator
+from .geraet import anlage as a
 
 type Befehl = Callable[
     [HomeAssistant, websocket_api.ActiveConnection, dict[str, Any], PortierCoordinator],
@@ -304,6 +305,93 @@ async def ws_einstellungen(
 
 
 @websocket_api.websocket_command(
+    {
+        probatio.Required("type"): "portier/anlage/schalten",
+        probatio.Required("scharf"): bool,
+        probatio.Optional("pin"): str,
+    }
+)
+@websocket_api.async_response
+@_mit_portier
+async def ws_anlage_schalten(
+    hass: HomeAssistant,
+    conn: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    p: PortierCoordinator,
+) -> None:
+    schalten = p.anlage.scharf_schalten if msg["scharf"] else p.anlage.unscharf_schalten
+    await schalten(msg.get("pin"), Context(user_id=conn.user.id if conn.user else None))
+    conn.send_result(msg["id"])
+
+
+@websocket_api.websocket_command({probatio.Required("type"): "portier/anlage/auswahl"})
+@websocket_api.require_admin
+@websocket_api.async_response
+@_mit_portier
+async def ws_anlage_auswahl(
+    hass: HomeAssistant,
+    conn: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    p: PortierCoordinator,
+) -> None:
+    conn.send_result(msg["id"], p.anlage.auswahl())
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): "portier/anlage/einstellungen",
+        probatio.Optional("aktiv"): bool,
+        probatio.Optional("melder"): {str: bool},
+        probatio.Optional("verzoegerung"): probatio.All(
+            int, probatio.Range(min=0, max=a.VERZOEGERUNG_MAX)
+        ),
+        probatio.Optional("automatisch"): bool,
+        probatio.Optional("pin"): probatio.Any(str, None),
+        probatio.Optional("pin_scharf"): bool,
+        probatio.Optional("dauer"): probatio.All(
+            int, probatio.Range(min=a.DAUER_MIN, max=a.DAUER_MAX)
+        ),
+        probatio.Optional("licht"): bool,
+        probatio.Optional("licht_ohne"): [str],
+        probatio.Optional("lautsprecher"): [str],
+        probatio.Optional("lautstaerke"): probatio.All(int, probatio.Range(min=5, max=100)),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+@_mit_portier
+async def ws_anlage_einstellungen(
+    hass: HomeAssistant,
+    conn: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    p: PortierCoordinator,
+) -> None:
+    p.anlage.einstellen({k: v for k, v in msg.items() if k not in ("id", "type")})
+    p.einstellungen_geaendert()
+    conn.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): "portier/anlage/test",
+        probatio.Required("was"): probatio.In(("licht", "ton")),
+        probatio.Required("an"): bool,
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+@_mit_portier
+async def ws_anlage_test(
+    hass: HomeAssistant,
+    conn: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    p: PortierCoordinator,
+) -> None:
+    p.anlage.testen(msg["was"], msg["an"])
+    conn.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
     {probatio.Required("type"): "portier/ereignis/loeschen", probatio.Required("ereignis_id"): str}
 )
 @websocket_api.require_admin
@@ -335,5 +423,9 @@ def async_register(hass: HomeAssistant) -> None:
         ws_anlernen_abbrechen,
         ws_einstellungen,
         ws_ereignis_loeschen,
+        ws_anlage_schalten,
+        ws_anlage_auswahl,
+        ws_anlage_einstellungen,
+        ws_anlage_test,
     ):
         websocket_api.async_register_command(hass, befehl)

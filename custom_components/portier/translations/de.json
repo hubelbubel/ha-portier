@@ -65,6 +65,11 @@
     }
   },
   "entity": {
+    "alarm_control_panel": {
+      "alarmanlage": {
+        "name": "Alarmanlage"
+      }
+    },
     "event": {
       "ereignis": {
         "name": "Ereignis",
@@ -78,7 +83,8 @@
               "klingel": "Klingel",
               "schloss": "Türschloss",
               "tuer": "Tür geöffnet",
-              "post": "Post"
+              "post": "Post",
+              "anlage": "Alarmanlage"
             }
           }
         }
@@ -114,12 +120,33 @@
     },
     "kein_tueroeffner": {
       "message": "Am ESP gibt es keinen Schalter „Eingangstüre Summer“."
+    },
+    "anlage_aus": {
+      "message": "Die Alarmanlage ist in Portier ausgeschaltet."
+    },
+    "anlage_erst_unscharf": {
+      "message": "Dafür muss die Alarmanlage unscharf sein."
+    },
+    "anlage_ohne_melder": {
+      "message": "Es gibt nichts zu überwachen: Wähle in Portier unter Sicherheit → Alarmanlage Bewegungsmelder oder richte einen Türkontakt ein."
+    },
+    "pin_falsch": {
+      "message": "Die PIN stimmt nicht."
+    },
+    "pin_gesperrt": {
+      "message": "Zu viele falsche PINs. Warte eine Minute."
+    },
+    "pin_ungueltig": {
+      "message": "Die PIN muss aus 4 bis 8 Ziffern bestehen."
+    },
+    "test_ohne_ziel": {
+      "message": "Für diesen Test ist nichts ausgewählt."
     }
   },
   "issues": {
     "kein_empfaenger": {
-      "title": "Alarm an der Haustür erreicht kein Handy",
-      "description": "Geht die Haustür ohne Zugang auf, obwohl das Schloss verriegelt oder niemand zu Hause ist, schickt Portier einen Alarm. Zurzeit ist kein Handy dafür gewählt, oder die gewählten Handys gibt es in Home Assistant nicht mehr. Wähle im Panel „Portier“ unter Sicherheit → Benachrichtigungen mindestens ein Handy."
+      "title": "Alarm von Portier erreicht kein Handy",
+      "description": "Geht die Haustür ohne Zugang auf, obwohl das Schloss verriegelt oder niemand zu Hause ist, oder löst die Alarmanlage aus, schickt Portier einen Alarm. Zurzeit ist kein Handy dafür gewählt, oder die gewählten Handys gibt es in Home Assistant nicht mehr. Wähle im Panel „Portier“ unter Sicherheit → Benachrichtigungen mindestens ein Handy."
     }
   }
 }

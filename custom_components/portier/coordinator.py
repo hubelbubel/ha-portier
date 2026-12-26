@@ -14,7 +14,12 @@ from typing import Any
 
 from homeassistant.components.camera import async_get_image
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import STATE_HOME, STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import (
+    EVENT_HOMEASSISTANT_STOP,
+    STATE_HOME,
+    STATE_UNAVAILABLE,
+    STATE_UNKNOWN,
+)
 from homeassistant.core import (
     CALLBACK_TYPE,
     Context,
@@ -40,6 +45,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util, slugify
 
 from . import geraet as g
+from .alarmanlage import Alarmanlage
 from .const import (
     ANLERN_SCANS,
     AUFRAEUMEN_INTERVALL,
@@ -56,6 +62,7 @@ from .const import (
     STORE_VERSION,
 )
 from .esp import EspGeraet
+from .geraet import anlage as a
 from .schloss import zubehoer
 from .vorlauf import Vorlauf
 
@@ -136,6 +143,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         self.letztes: g.Ereignis | None = None
         kamera_vorher = sprechkamera or kamera
         self.vorlauf = Vorlauf(hass, entry, kamera_vorher) if kamera_vorher else None
+        self.anlage = Alarmanlage(hass, self)
         self.klingelmeldung: dict[str, Any] | None = None  # für die Diagnose
         self._store: Store[dict[str, Any]] = Store(
             hass, STORE_VERSION, f"{DOMAIN}.{entry.entry_id}"
@@ -228,12 +236,15 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             self._abmelden.append(
                 async_track_state_change_event(self.hass, self.kontakt, self._bei_kontakt)
             )
-            self._abmelden.append(
-                async_track_state_change_filtered(
-                    self.hass, TrackStates(False, set(), {"person"}), self._bei_anwesenheit
-                ).async_remove
-            )
             self._vorlauf_pruefen()
+        self._abmelden.append(
+            async_track_state_change_filtered(
+                self.hass, TrackStates(False, set(), {"person"}), self._bei_anwesenheit
+            ).async_remove
+        )
+        self.anlage.starten()
+        # Beim Herunterfahren mitten im Alarm: Lampen zurückstellen, Sirene aus
+        self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, self.anlage.signale_beenden)
         if self.ausloeser:
             self._abmelden.append(
                 async_track_state_change_event(self.hass, self.ausloeser, self._bei_regung)
@@ -254,6 +265,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         for abmelden in self._abmelden:
             abmelden()
         self._abmelden.clear()
+        await self.anlage.beenden()
         if self.vorlauf:
             self.vorlauf.setzen(False)
         if self._anlern_frist:
@@ -392,15 +404,24 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         quelle: str | None = None,
         wer: str | None = None,
         aktion: str | None = None,
+        ort: str | None = None,
     ) -> g.Ereignis:
         eintrag = self.verzeichnis.ereignis(
-            art, dt_util.now(), finger_id, konfidenz, quelle=quelle, wer=wer, aktion=aktion
+            art,
+            dt_util.now(),
+            finger_id,
+            konfidenz,
+            quelle=quelle,
+            wer=wer,
+            aktion=aktion,
+            ort=ort,
         )
         self.letztes = eintrag
         self.config_entry.async_create_task(
             self.hass, self._fotos_und_nachricht(eintrag), f"{DOMAIN} {eintrag.id}"
         )
         self._melden(eintrag)
+        self.anlage.zugang(eintrag)
         return eintrag
 
     @callback
@@ -454,6 +475,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
     @callback
     def _bei_anwesenheit(self, _event: Event[EventStateChangedData]) -> None:
         self._vorlauf_pruefen()
+        self.anlage.anwesenheit_geaendert()
         async_dispatcher_send(self.hass, SIGNAL_AKTUALISIERT)
 
     @callback
@@ -477,7 +499,10 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         if alt.state == "off" and neu.state == "on":
             vorher = self.vorlauf.auswahl() if self.vorlauf else []
             eintrag = self.verzeichnis.tuer_geoeffnet(
-                dt_util.now(), self._schloss_verriegelt(), self._alarm_leer()
+                dt_util.now(),
+                self._schloss_verriegelt(),
+                self._alarm_leer(),
+                self.anlage.tuer_offen(self.verzeichnis.einstellungen.tuer_nachlauf),
             )
             self.letztes = eintrag
             self.geaendert()
@@ -504,9 +529,10 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         # Ein langsames Foto zählt zur Wartezeit, damit der Alarm nicht noch später kommt
         await asyncio.sleep(max(0.0, start + nachlauf - self.hass.loop.time()))
         if self.verzeichnis.finde(eintrag.id) is None:
-            return
+            return  # gelöscht; die Anlage löst dann über ihre eigene Frist aus
         zeit = datetime.fromisoformat(eintrag.zeit) + timedelta(seconds=nachlauf)
-        self.verzeichnis.tuer_nachpruefen(eintrag, zeit, self._alarm_leer())
+        self.verzeichnis.tuer_nachpruefen(eintrag, zeit, self._alarm_leer(), self.anlage.ist_scharf)
+        self.anlage.tuer_bewertet(eintrag.bewertung == g.TUER_EINBRUCH)
         if eintrag.bewertung == g.TUER_EINBRUCH and vorher:
             await self._vorher_speichern(eintrag, vorher)
         self._melden(eintrag)
@@ -693,7 +719,9 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
     @property
     def alarm_moeglich(self) -> bool:
         """Den Alarm „ohne Zugang geöffnet“ gibt es mit Türkontakt und dazu dem Schloss oder
-        georteten Bewohnern."""
+        georteten Bewohnern, die Alarmanlage meldet immer."""
+        if self.verzeichnis.anlage.aktiv:
+            return True
         if self.kontakt is None:
             return False
         geortet = any(z != "ohne_ortung" for z in self.anwesenheit().values())
@@ -739,12 +767,27 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             g.SCHLOSS: self._schloss_text(eintrag, uhr),
             g.TUER: self._tuer_text(eintrag, uhr),
             g.POST: ("Post ist da", f"Briefkasten · {uhr}"),
+            g.ANLAGE: self._anlage_text(eintrag, uhr),
         }[eintrag.art]
+
+    @staticmethod
+    def _anlage_text(eintrag: g.Ereignis, uhr: str) -> tuple[str, str]:
+        return {
+            a.AN_ALARM: ("Alarm: Bewegung im Haus!", f"{eintrag.ort} · {uhr}"),
+            a.AN_BEWEGUNG: (
+                "Bewegung im Haus",
+                f"{eintrag.ort} · {uhr}. Bei einer weiteren Bewegung wird der Alarm laut.",
+            ),
+            a.AN_SCHARF: ("Alarmanlage scharf, aber nicht vollständig", f"{eintrag.ort} · {uhr}"),
+            a.AN_UNSCHARF: ("Alarmanlage unscharf", uhr),
+        }.get(eintrag.aktion or "", ("Alarmanlage", uhr))
 
     def _tuer_text(self, eintrag: g.Ereignis, uhr: str) -> tuple[str, str]:
         if eintrag.bewertung == g.TUER_EINBRUCH:
-            leer = eintrag.grund == g.GRUND_LEER
-            warum = "Es ist niemand zu Hause" if leer else "Das Schloss war verriegelt"
+            warum = {
+                g.GRUND_LEER: "Es ist niemand zu Hause",
+                g.GRUND_SCHARF: "Die Alarmanlage ist scharf",
+            }.get(eintrag.grund or "", "Das Schloss war verriegelt")
             return "Haustür geöffnet – ohne Zugang!", f"{warum} · {uhr}"
         if eintrag.bewertung == g.TUER_OHNE:
             return "Haustür geöffnet", f"Ohne Finger oder Schloss davor · {uhr}"
@@ -773,10 +816,20 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         """`foto`: Nummer des Vorschaubilds, sonst das erste Foto des Ereignisses.
         `nachtrag`: ersetzt dieselbe Nachricht ohne Ton, jetzt mit Bild."""
         einst = self.verzeichnis.einstellungen
-        alarm = eintrag.art == g.TUER and eintrag.bewertung == g.TUER_EINBRUCH
-        gewaehlt = (
-            einst.post_melden if eintrag.art == g.POST else eintrag.art in einst.benachrichtigen_bei
+        alarm = (eintrag.art == g.TUER and eintrag.bewertung == g.TUER_EINBRUCH) or (
+            eintrag.art == g.ANLAGE and eintrag.aktion == a.AN_ALARM
         )
+        # Anlage: die erste Bewegung, und wenn sie beim Scharfschalten nicht alles überwacht
+        hinweis = eintrag.art == g.ANLAGE and (
+            eintrag.aktion == a.AN_BEWEGUNG
+            or (eintrag.aktion == a.AN_SCHARF and eintrag.ort is not None)
+        )
+        if eintrag.art == g.POST:
+            gewaehlt = einst.post_melden
+        elif eintrag.art == g.ANLAGE:
+            gewaehlt = hinweis
+        else:
+            gewaehlt = eintrag.art in einst.benachrichtigen_bei
         if not (gewaehlt or alarm):
             return
         if eintrag.art == g.SCHLOSS and eintrag.aktion == g.VERRIEGELT:
@@ -787,7 +840,9 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         ansicht = "protokoll"
         if eintrag.art == g.KLINGEL:
             ansicht = "live" if self.kamera or self.sprechkamera else "klingel"
-        link = f"/{PANEL_URL}?ansicht={ansicht}&ereignis={eintrag.id}"
+        link = f"/{PANEL_URL}?ansicht={ansicht}"
+        if eintrag.art != g.ANLAGE:  # dort steht oben, womit man unscharf schaltet
+            link += f"&ereignis={eintrag.id}"
         if ansicht == "live":
             # Damit das Panel das Alter kennt, ohne erst das Protokoll laden zu müssen
             link += f"&zeit={int(datetime.fromisoformat(eintrag.zeit).timestamp())}"
@@ -806,7 +861,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             daten["attachment"] = {"url": bild, "content-type": "jpeg"}
         elif eintrag.art == g.KLINGEL and self.kamera:
             daten["entity_id"] = self.kamera  # Foto kam zu spät: Die App holt das Bild selbst
-        if eintrag.art == g.KLINGEL:
+        if eintrag.art == g.KLINGEL or hinweis:
             # iPhone: „zeitkritisch“ kommt auch durch viele Fokus-Einstellungen
             daten["push"] = {"interruption-level": "time-sensitive"}
             daten["ttl"] = 0
@@ -837,7 +892,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             ]
         verfuegbar = self.notify_dienste()
         if alarm and self.alarm_ohne_empfaenger():
-            _LOGGER.warning("Tür ohne Zugang geöffnet, aber kein gewähltes Handy ist erreichbar")
+            _LOGGER.warning("%s Aber kein gewähltes Handy ist erreichbar", titel)
         for dienst in einst.benachrichtigen:
             if dienst not in verfuegbar:
                 continue
@@ -1189,6 +1244,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             ],
             "fehlversuche": v.fehlversuche(jetzt),
             "einstellungen": asdict(v.einstellungen),
+            "anlage": self.anlage.stand(),
             "anlernen": asdict(self.anlernen) if self.anlernen else None,
             "leise_moeglich": self.leise_moeglich,
             "alarm_moeglich": self.alarm_moeglich,

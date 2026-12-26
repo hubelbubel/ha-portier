@@ -65,6 +65,11 @@
     }
   },
   "entity": {
+    "alarm_control_panel": {
+      "alarmanlage": {
+        "name": "Alarm system"
+      }
+    },
     "event": {
       "ereignis": {
         "name": "Event",
@@ -78,7 +83,8 @@
               "klingel": "Doorbell",
               "schloss": "Door lock",
               "tuer": "Door opened",
-              "post": "Mail"
+              "post": "Mail",
+              "anlage": "Alarm system"
             }
           }
         }
@@ -114,12 +120,33 @@
     },
     "kein_tueroeffner": {
       "message": "The ESP has no switch “Eingangstüre Summer”."
+    },
+    "anlage_aus": {
+      "message": "The alarm system is turned off in Portier."
+    },
+    "anlage_erst_unscharf": {
+      "message": "Disarm the alarm system first."
+    },
+    "anlage_ohne_melder": {
+      "message": "There is nothing to monitor: select motion sensors in Portier under Sicherheit → Alarmanlage or set up a door contact."
+    },
+    "pin_falsch": {
+      "message": "Wrong PIN."
+    },
+    "pin_gesperrt": {
+      "message": "Too many wrong PINs. Wait one minute."
+    },
+    "pin_ungueltig": {
+      "message": "The PIN must have 4 to 8 digits."
+    },
+    "test_ohne_ziel": {
+      "message": "Nothing is selected for this test."
     }
   },
   "issues": {
     "kein_empfaenger": {
-      "title": "Front door alarm reaches no phone",
-      "description": "If the front door opens without anyone being let in while the lock is locked or nobody is home, Portier sends an alarm. Currently no phone is selected for it, or the selected phones no longer exist in Home Assistant. Select at least one phone in the “Portier” panel under Sicherheit → Benachrichtigungen."
+      "title": "Portier alarm reaches no phone",
+      "description": "If the front door opens without anyone being let in while the lock is locked or nobody is home, or the alarm system is triggered, Portier sends an alarm. Currently no phone is selected for it, or the selected phones no longer exist in Home Assistant. Select at least one phone in the “Portier” panel under Sicherheit → Benachrichtigungen."
     }
   }
 }

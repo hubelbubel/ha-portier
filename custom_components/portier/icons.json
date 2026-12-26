@@ -1,5 +1,8 @@
 {
   "entity": {
+    "alarm_control_panel": {
+      "alarmanlage": { "default": "mdi:shield-home" }
+    },
     "event": {
       "ereignis": { "default": "mdi:door-closed-lock" }
     },

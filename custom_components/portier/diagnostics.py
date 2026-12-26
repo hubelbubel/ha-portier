@@ -61,6 +61,13 @@ async def async_get_config_entry_diagnostics(
             }
             if (v := coordinator.vorlauf)
             else None,
+            "anlage": {
+                **stand["anlage"],
+                "auswahl": coordinator.anlage.auswahl(),
+                "wegen_saugroboter_uebergangen": coordinator.anlage.pausiert,
+                "fehler_licht": coordinator.anlage.lampen.fehler,
+                "fehler_ton": coordinator.anlage.ton.fehler,
+            },
             "letzte_klingelmeldung": coordinator.klingelmeldung,
             "anlernen": stand["anlernen"],
             "ereignisse": stand["ereignisse"][:EREIGNISSE],
@@ -82,6 +89,9 @@ async def async_get_config_entry_diagnostics(
             coordinator.bewegung,
             coordinator.kamera,
             coordinator.sprechkamera,
+            *coordinator.verzeichnis.anlage.melder,
+            *coordinator.verzeichnis.anlage.lautsprecher,
+            *(z.entity_id for z in coordinator.anlage.roboter()),
             *nachbarn(hass, an_der_tuer),
             *geraete_entitaeten(hass, entry.data.get(CONF_DEVICE)),
         ]

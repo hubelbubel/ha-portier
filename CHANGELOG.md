@@ -1,5 +1,14 @@
 # Änderungen
 
+## 0.10.0 – 26.12.2026
+
+- Neu: Alarmanlage. Unter Sicherheit einschalten, dann „Einrichten und testen“. Ab Werk ist sie aus.
+- Scharf schaltest du sie selbst, oben im Protokoll oder mit der neuen Entität „Alarmanlage“ auf einem Dashboard. Auf Wunsch geht das auch von selbst, wenn niemand mehr zu Hause ist (ab Werk aus). Die Zeit zum Hinausgehen ist einstellbar.
+- Unscharf wird sie mit Finger, Türsummer, Schloss oder im Panel. Eine PIN mit 4 bis 8 Ziffern ist möglich.
+- Die Bewegungsmelder im Haus wählst du selbst aus. Die erste Bewegung wird nur gemeldet, eine weitere innerhalb von 10 Minuten löst den Alarm aus. Die Haustür ohne Finger oder Schloss löst ihn sofort nach der Wartezeit aus.
+- Fährt ein Saugroboter, pausieren die Melder, bei denen du das eingestellt hast.
+- Beim Alarm blinken die Lampen, farbige in Rot, und leuchten danach wieder wie vorher. Auf Wunsch spielen gewählte Lautsprecher eine Sirene. Licht und Ton lassen sich getrennt für 10 Sekunden testen.
+
 ## 0.9.0 – 26.12.2026
 
 - Neuer Alarm: Geht die Haustür ohne Zugang auf und ist niemand zu Hause, kommt dieselbe laute Mitteilung wie bei verriegeltem Schloss, auch wenn die Tür nur zugezogen war. Portier nutzt dafür die Personen aus Home Assistant, denen ein Handy zugeordnet ist.

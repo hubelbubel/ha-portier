@@ -103,6 +103,7 @@ CONFIG: dict[str, Any] = {
 }
 DEVICE: dict[str, T] = {"portier": ("Portier", "Portier")}
 ENTITIES: dict[str, dict[str, T]] = {
+    "alarm_control_panel": {"alarmanlage": ("Alarmanlage", "Alarm system")},
     "event": {"ereignis": ("Ereignis", "Event")},
     "sensor": {
         "zuletzt_von": ("Zuletzt geöffnet von", "Last opened by"),
@@ -119,6 +120,7 @@ EVENT_TYPEN: dict[str, T] = {
     "schloss": ("Türschloss", "Door lock"),
     "tuer": ("Tür geöffnet", "Door opened"),
     "post": ("Post", "Mail"),
+    "anlage": ("Alarmanlage", "Alarm system"),
 }
 EXCEPTIONS: dict[str, T] = {
     "esp_fehlt": (
@@ -145,14 +147,39 @@ EXCEPTIONS: dict[str, T] = {
         "Am ESP gibt es keinen Schalter „Eingangstüre Summer“.",
         "The ESP has no switch “Eingangstüre Summer”.",
     ),
+    "anlage_aus": (
+        "Die Alarmanlage ist in Portier ausgeschaltet.",
+        "The alarm system is turned off in Portier.",
+    ),
+    "anlage_erst_unscharf": (
+        "Dafür muss die Alarmanlage unscharf sein.",
+        "Disarm the alarm system first.",
+    ),
+    "anlage_ohne_melder": (
+        "Es gibt nichts zu überwachen: Wähle in Portier unter Sicherheit → Alarmanlage Bewegungsmelder oder richte einen Türkontakt ein.",
+        "There is nothing to monitor: select motion sensors in Portier under Sicherheit → Alarmanlage or set up a door contact.",
+    ),
+    "pin_falsch": ("Die PIN stimmt nicht.", "Wrong PIN."),
+    "pin_gesperrt": (
+        "Zu viele falsche PINs. Warte eine Minute.",
+        "Too many wrong PINs. Wait one minute.",
+    ),
+    "pin_ungueltig": (
+        "Die PIN muss aus 4 bis 8 Ziffern bestehen.",
+        "The PIN must have 4 to 8 digits.",
+    ),
+    "test_ohne_ziel": (
+        "Für diesen Test ist nichts ausgewählt.",
+        "Nothing is selected for this test.",
+    ),
 }
 
 ISSUES: dict[str, dict[str, T]] = {
     "kein_empfaenger": {
-        "title": ("Alarm an der Haustür erreicht kein Handy", "Front door alarm reaches no phone"),
+        "title": ("Alarm von Portier erreicht kein Handy", "Portier alarm reaches no phone"),
         "description": (
-            "Geht die Haustür ohne Zugang auf, obwohl das Schloss verriegelt oder niemand zu Hause ist, schickt Portier einen Alarm. Zurzeit ist kein Handy dafür gewählt, oder die gewählten Handys gibt es in Home Assistant nicht mehr. Wähle im Panel „Portier“ unter Sicherheit → Benachrichtigungen mindestens ein Handy.",
-            "If the front door opens without anyone being let in while the lock is locked or nobody is home, Portier sends an alarm. Currently no phone is selected for it, or the selected phones no longer exist in Home Assistant. Select at least one phone in the “Portier” panel under Sicherheit → Benachrichtigungen.",
+            "Geht die Haustür ohne Zugang auf, obwohl das Schloss verriegelt oder niemand zu Hause ist, oder löst die Alarmanlage aus, schickt Portier einen Alarm. Zurzeit ist kein Handy dafür gewählt, oder die gewählten Handys gibt es in Home Assistant nicht mehr. Wähle im Panel „Portier“ unter Sicherheit → Benachrichtigungen mindestens ein Handy.",
+            "If the front door opens without anyone being let in while the lock is locked or nobody is home, or the alarm system is triggered, Portier sends an alarm. Currently no phone is selected for it, or the selected phones no longer exist in Home Assistant. Select at least one phone in the “Portier” panel under Sicherheit → Benachrichtigungen.",
         ),
     },
 }

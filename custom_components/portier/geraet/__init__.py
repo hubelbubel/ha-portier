@@ -11,6 +11,8 @@ from datetime import date, datetime, timedelta
 from typing import Any
 import uuid
 
+from .anlage import ANLAGE_AKTIONEN, AnlageDaten
+
 # Finger in der Reihenfolge, in der das Panel sie zeichnet: linke Hand vom kleinen Finger
 # zum Daumen, rechte Hand vom Daumen zum kleinen Finger.
 FINGER: tuple[str, ...] = (
@@ -35,13 +37,24 @@ KLINGEL = "klingel"
 SCHLOSS = "schloss"  # das Türschloss (Nuki) hat entriegelt, geöffnet, verriegelt oder klemmt
 TUER = "tuer"  # der Türkontakt meldet: Tür geöffnet
 POST = "post"  # Briefkasten geöffnet: Post ist da
-ARTEN: tuple[str, ...] = (ZUGANG, UNBEKANNT, ABGELEHNT, SPERRE, KLINGEL, SCHLOSS, TUER, POST)
+ANLAGE = "anlage"  # Alarmanlage: scharf, unscharf, Bewegung gemeldet, Alarm
+ARTEN: tuple[str, ...] = (
+    ZUGANG,
+    UNBEKANNT,
+    ABGELEHNT,
+    SPERRE,
+    KLINGEL,
+    SCHLOSS,
+    TUER,
+    POST,
+    ANLAGE,
+)
 POST_SPERRE = timedelta(minutes=10)  # so lange nach „Post ist da“ zählt der Briefkasten nicht
 
 # Bewertung einer Türöffnung
 TUER_OK = "ok"  # kurz davor Finger, Summer, Öffnen über HA oder Schloss entriegelt
 TUER_OHNE = "ohne_zugang"  # nichts davor, Schloss nicht verriegelt: meist von innen
-TUER_EINBRUCH = "einbruch"  # nichts davor, Schloss verriegelt oder niemand zu Hause
+TUER_EINBRUCH = "einbruch"  # nichts davor, Schloss verriegelt, Anlage scharf oder Haus leer
 TUER_BEWERTUNGEN: tuple[str, ...] = (TUER_OK, TUER_OHNE, TUER_EINBRUCH)
 # So lange vor dem Öffnen der Tür zählt ein Zugang (Auto-Unlock entriegelt oft früher)
 TUER_FENSTER = timedelta(minutes=3)
@@ -50,6 +63,7 @@ TUER_FENSTER = timedelta(minutes=3)
 LEER_FENSTER = timedelta(minutes=30)
 GRUND_VERRIEGELT = "verriegelt"
 GRUND_LEER = "leer"
+GRUND_SCHARF = "scharf"  # die Alarmanlage war scharf
 
 # Aktionen des Schlosses im Protokoll
 ENTRIEGELT = "entriegelt"
@@ -57,6 +71,7 @@ GEOEFFNET = "geoeffnet"  # Falle gezogen
 VERRIEGELT = "verriegelt"
 BLOCKIERT = "blockiert"
 SCHLOSS_AKTIONEN: tuple[str, ...] = (ENTRIEGELT, GEOEFFNET, VERRIEGELT, BLOCKIERT)
+AKTIONEN: dict[str, tuple[str, ...]] = {SCHLOSS: SCHLOSS_AKTIONEN, ANLAGE: ANLAGE_AKTIONEN}
 OEFFNENDE_AKTIONEN: tuple[str, ...] = (ENTRIEGELT, GEOEFFNET)
 
 # Quellen einer Schloss-Aktion
@@ -121,11 +136,14 @@ class Ereignis:
     bilder: int = 0  # Anzahl Fotos (Klingeln: kurze Serie)
     quelle: str | None = None  # „ha“: über Home Assistant geöffnet (App, Panel, Dashboard)
     wer: str | None = None  # Name des HA-Benutzers bei quelle „ha“
-    aktion: str | None = None  # bei art „schloss“: entriegelt, geoeffnet, verriegelt, blockiert
+    # bei art „schloss“: entriegelt, geoeffnet, verriegelt, blockiert; bei „anlage“: scharf,
+    # unscharf, bewegung, alarm
+    aktion: str | None = None
     bewertung: str | None = None  # bei art „tuer“: ok, ohne_zugang, einbruch
     bezug: str | None = None  # bei art „tuer“: Ereignis, das die Tür freigegeben hat
     dauer: int | None = None  # bei art „tuer“: Sekunden, die die Tür offen stand
-    grund: str | None = None  # bei „einbruch“: verriegelt oder leer (niemand zu Hause)
+    grund: str | None = None  # bei „einbruch“: verriegelt, scharf oder leer (niemand zu Hause)
+    ort: str | None = None  # bei art „anlage“: Name des Bewegungsmelders
     # Sekunden je Foto, gemessen am Öffnen (−10 = davor); leer bei gewöhnlichen Serien
     foto_zeiten: list[int] = field(default_factory=list)
 
@@ -171,6 +189,7 @@ class Verzeichnis:
     abgeschnitten: list[Ereignis] = field(default_factory=list)  # Fotos noch zu löschen
     altbestand: int = 0  # so viele Finger waren beim Einrichten schon im Sensor
     einstellungen: Einstellungen = field(default_factory=Einstellungen)
+    anlage: AnlageDaten = field(default_factory=AnlageDaten)
 
     # --- Personen -------------------------------------------------------------------
 
@@ -306,11 +325,12 @@ class Verzeichnis:
         aktion: str | None = None,
         bewertung: str | None = None,
         bezug: str | None = None,
+        ort: str | None = None,
     ) -> Ereignis:
         """Legt ein Ereignis an und ordnet bei erkanntem Finger die Person zu."""
         if art not in ARTEN:
             raise VerzeichnisFehler("art_unbekannt")
-        if (art == SCHLOSS) != (aktion is not None) or (aktion and aktion not in SCHLOSS_AKTIONEN):
+        if aktion not in AKTIONEN.get(art, (None,)):
             raise VerzeichnisFehler("aktion_unbekannt")
         if (art == TUER) != (bewertung is not None) or (
             bewertung and bewertung not in TUER_BEWERTUNGEN
@@ -326,6 +346,7 @@ class Verzeichnis:
             aktion=aktion,
             bewertung=bewertung,
             bezug=bezug,
+            ort=ort,
         )
         if art in (ZUGANG, ABGELEHNT) and finger_id is not None:
             eintrag.finger_id = finger_id
@@ -377,13 +398,16 @@ class Verzeichnis:
                 return e
         return None
 
-    def tuer_geoeffnet(self, zeit: datetime, verriegelt: bool, leer: bool = False) -> Ereignis:
+    def tuer_geoeffnet(
+        self, zeit: datetime, verriegelt: bool, leer: bool = False, scharf: bool = False
+    ) -> Ereignis:
         """Türkontakt meldet offen: einordnen und ins Protokoll.
 
         Ohne Zugang davor ist das meist jemand, der von innen öffnet. War dabei das Schloss
         verriegelt, kann das nicht sein: Dann ist es ein Einbruch (oder ein Schlüssel, den
-        der Nutzer an dieser Tür nicht verwendet). Ebenso, wenn niemand zu Hause ist (`leer`)
-        und auch in der letzten halben Stunde niemand hereingekommen ist.
+        der Nutzer an dieser Tür nicht verwendet). Ebenso, wenn die Alarmanlage scharf ist oder
+        niemand zu Hause ist (`leer`) und auch in der letzten halben Stunde niemand
+        hereingekommen ist.
         """
         vorher = self.zugang_vor(zeit)
         if vorher is not None:
@@ -391,21 +415,28 @@ class Verzeichnis:
         grund = None
         if verriegelt:
             grund = GRUND_VERRIEGELT
+        elif scharf:
+            grund = GRUND_SCHARF
         elif leer and self.zugang_vor(zeit, LEER_FENSTER) is None:
             grund = GRUND_LEER
         eintrag = self.ereignis(TUER, zeit, bewertung=TUER_EINBRUCH if grund else TUER_OHNE)
         eintrag.grund = grund
         return eintrag
 
-    def tuer_nachpruefen(self, eintrag: Ereignis, bis: datetime, leer: bool = False) -> bool:
+    def tuer_nachpruefen(
+        self, eintrag: Ereignis, bis: datetime, leer: bool = False, scharf: bool = False
+    ) -> bool:
         """Kam der Zugang erst kurz nach dem Öffnen an (Schloss meldet verzögert)? Dann ist
         die Öffnung doch in Ordnung. Ist inzwischen jemand als zu Hause gemeldet, entfällt der
-        Alarm wegen leerem Haus. Gibt True zurück, wenn sich etwas geändert hat."""
+        Alarm wegen leerem Haus; ist die Anlage inzwischen unscharf (PIN), der ihretwegen.
+        Gibt True zurück, wenn sich etwas geändert hat."""
         if eintrag.bewertung == TUER_OK:
             return False
         vorher = self.zugang_vor(bis)
         if vorher is None:
-            if eintrag.grund == GRUND_LEER and not leer:
+            if (eintrag.grund == GRUND_LEER and not leer) or (
+                eintrag.grund == GRUND_SCHARF and not scharf
+            ):
                 eintrag.bewertung, eintrag.grund = TUER_OHNE, None
                 return True
             return False
@@ -454,6 +485,7 @@ class Verzeichnis:
             "abgeschnitten": [asdict(e) for e in self.abgeschnitten],
             "altbestand": self.altbestand,
             "einstellungen": asdict(self.einstellungen),
+            "anlage": asdict(self.anlage),
         }
 
     @classmethod
@@ -465,6 +497,7 @@ class Verzeichnis:
             abgeschnitten=[Ereignis(**e) for e in daten.get("abgeschnitten", [])],
             altbestand=daten.get("altbestand", 0),
             einstellungen=Einstellungen(**daten.get("einstellungen", {})),
+            anlage=AnlageDaten(**daten.get("anlage", {})),
         )
 
 

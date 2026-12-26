@@ -23,6 +23,7 @@ Portier arbeitet mit einem selbstgebauten Fingerabdruck-Öffner: ESP32 mit Grow-
 | Sicherheit | Fingerabdruck an/aus, Fehlversuche bis zur Sperre, Sperre aufheben, Zustand des Sensors |
 | Fotos | Beim Klingeln immer, bei Zugang und unbekanntem Finger wählbar; nur lokal, nach 7–90 Tagen automatisch gelöscht |
 | Türkontakt | Optional: jedes Öffnen der Tür im Protokoll mit Dauer, geprüft gegen Finger, Summer und Schloss; Alarm, wenn die Tür bei verriegeltem Schloss ohne Zugang aufgeht |
+| Alarmanlage | Optional: Bewegungsmelder im Haus und Haustür, Entität mit PIN fürs Dashboard, blinkende Lampen, Sirene auf Lautsprechern, siehe [Alarmanlage](#alarmanlage) |
 | Briefkasten | Optional: Kontakt an der Klappe, „Post ist da“ mit Foto und Benachrichtigung, 10 Minuten Sperrzeit |
 | Türschloss | Optional, etwa ein Nuki: Zustand, Türkontakt, Batterie; Verriegeln, Entriegeln und Falle ziehen im Panel; jede Änderung im Protokoll |
 | Automationen | Event `event.portier_ereignis` mit Person und Finger (beim Schloss `aktion`, `quelle`, `wer`), Sensoren „Zuletzt geöffnet von“ und „Zuletzt geöffnet“ |
@@ -160,7 +161,7 @@ Geht die Tür auf (Kontakt von `off` nach `on`), sucht Portier den neuesten Zuga
 |---|---|---|---|---|
 | In Ordnung | in den 3 Minuten davor Finger, Summer oder Öffnen über HA, oder Schloss entriegelt bzw. Falle gezogen | „Tür geöffnet – nach Zugang von …“ | wenn „Tür geöffnet“ bei den Fotos gewählt | wenn „Tür geöffnet“ gewählt |
 | Ohne Zugang | nichts davor, Schloss nicht verriegelt und jemand zu Hause (meist von innen) | „Tür geöffnet – ohne Zugang davor, wohl von innen“ | ja | wenn „Tür geöffnet“ gewählt |
-| Alarm | nichts davor und Schloss verriegelt, oder niemand zu Hause | „Tür ohne Zugang geöffnet“, rot | ja | immer an alle gewählten Handys, als kritische Mitteilung (iPhone) bzw. Alarmkanal (Android) |
+| Alarm | nichts davor und Schloss verriegelt, Alarmanlage scharf oder niemand zu Hause | „Tür ohne Zugang geöffnet“, rot | ja | immer an alle gewählten Handys, als kritische Mitteilung (iPhone) bzw. Alarmkanal (Android) |
 
 Ist kein Handy gewählt oder keines der gewählten mehr in Home Assistant, erreicht der Alarm niemanden. Portier warnt dann unter Sicherheit und in Home Assistant unter Einstellungen → Reparaturen (geprüft beim Start, bei jeder Änderung der Einstellungen und stündlich).
 
@@ -181,7 +182,56 @@ Ist kein Handy gewählt oder keines der gewählten mehr in Home Assistant, errei
 | Kamera liefert zweimal dasselbe Bild | zählt nicht, weil seine Zeit nicht stimmt; manche Integrationen geben ein Bild minutenlang aus dem Zwischenspeicher |
 | Gespeichert | nur bei einem Alarm: die Bilder, die 10 s und 5 s vor dem Öffnen am nächsten liegen |
 
-Ohne Türschloss gibt es nur den Alarm bei leerem Haus, denn Portier kann dann „von innen“ und „von außen ohne Zugang“ nicht unterscheiden. Ein Schlüssel im Zylinder meldet sich nicht: Wer die verriegelte Tür mit dem Schlüssel öffnet, löst den Alarm aus. Schließt die Tür, steht die Dauer am Eintrag. Event `event.portier_ereignis` mit Typ `tuer` und den Attributen `bewertung` (`ok`, `ohne_zugang`, `einbruch`) und `grund` (`verriegelt`, `leer`) für eigene Automationen.
+Ohne Türschloss gibt es nur den Alarm bei leerem Haus, denn Portier kann dann „von innen“ und „von außen ohne Zugang“ nicht unterscheiden. Ein Schlüssel im Zylinder meldet sich nicht: Wer die verriegelte Tür mit dem Schlüssel öffnet, löst den Alarm aus. Schließt die Tür, steht die Dauer am Eintrag. Event `event.portier_ereignis` mit Typ `tuer` und den Attributen `bewertung` (`ok`, `ohne_zugang`, `einbruch`) und `grund` (`verriegelt`, `scharf`, `leer`) für eigene Automationen.
+
+## Alarmanlage
+
+Ab Werk aus. Unter Sicherheit einschalten, dann „Einrichten und testen“. Damit entsteht die Entität `alarm_control_panel.portier_alarmanlage` für Dashboards und Automationen; ist die Funktion aus, ist sie nicht verfügbar. Der Alarm an der Haustür bei verriegeltem Schloss oder leerem Haus bleibt davon unabhängig bestehen, dann aber ohne Licht und Ton.
+
+Sie ersetzt keine geprüfte Alarmanlage: Fallen Strom, Netz oder Home Assistant aus, überwacht niemand.
+
+| Zustand | In Home Assistant | Bedeutung |
+|---|---|---|
+| Unscharf | `disarmed` | nichts wird überwacht |
+| Wird scharf | `arming` | Zeit zum Hinausgehen, 0–300 s, ab Werk 60 s |
+| Scharf | `armed_away` | Melder und Haustür zählen; bleibt über einen Neustart erhalten |
+| Haustür offen | `pending` | wartet auf Finger, Schloss oder PIN, so lange wie „Auf das Schloss warten“ |
+| Alarm | `triggered` | 30 s bis 10 min, ab Werk 3 min; danach wieder scharf |
+
+| Auslöser | Folge |
+|---|---|
+| Erste Bewegung | nur Nachricht (iPhone: zeitkritisch) und Eintrag im Protokoll |
+| Weitere Bewegung innerhalb von 10 min | Alarm. Derselbe Melder zählt erst nach 10 s wieder |
+| Haustür ohne Finger, Summer oder Schloss davor | nach der Wartezeit Alarm |
+| Bewegung, während die Haustür geprüft wird | zählt nicht, die Tür entscheidet |
+
+| Schalten | Womit |
+|---|---|
+| Scharf | Panel, Entität; auf Wunsch von selbst, wenn 5 min lang niemand zu Hause ist (ab Werk aus) |
+| Unscharf | Finger, Türsummer, Entriegeln am Schloss, Panel, Entität |
+| Unscharf während eines Alarms | nur Finger, Panel und Entität, denn das Schloss lässt sich von innen aufdrehen |
+| Unscharf in der Zeit zum Hinausgehen | nur Finger, Panel und Entität, denn beim Gehen öffnet man selbst |
+
+In den 3 Minuten nach einem Zugang oder Entriegeln gilt ein Öffnen der Haustür als in Ordnung, auch wenn die Anlage inzwischen scharf ist.
+
+**PIN:** optional, 4 bis 8 Ziffern, nötig zum Unscharfschalten in Panel und Entität, auf Wunsch auch zum Scharfschalten. Nach 5 falschen Eingaben 60 s Pause. Gespeichert wird nur ein Prüfwert. Ohne PIN kann jeder angemeldete Benutzer schalten. PIN vergessen: mit dem Finger unscharf schalten, dann kann ein Administrator eine neue setzen.
+
+**Saugroboter:** Bei jedem Melder lässt sich „Pause bei Saugroboter“ einstellen (ab Werk an). Er zählt nicht, solange eine `vacuum`-Entität `cleaning` oder `returning` meldet, und 2 min danach. Bei solchen Meldern wartet Portier 5 s mit der Bewertung, weil sie den Roboter oft vor seiner Statusmeldung sehen. In dieser Zeit ist das Haus innen schwächer überwacht, die Haustür nicht.
+
+| Licht | Wert |
+|---|---|
+| Lampen | alle in Home Assistant außer Gruppen, technischen Lampen (etwa Anzeige-LEDs) und abgewählten |
+| Takt | 2 s an, 2 s aus; farbige Lampen rot, dimmbare mit voller Helligkeit |
+| Danach | wie vorher. Lampen, die aus waren, gehen zuerst kurz normal an, damit Portier ihre gemerkte Farbe zurückgeben kann |
+
+| Ton | Wert |
+|---|---|
+| Lautsprecher | die gewählten (ab Werk keiner); sie müssen eine MP3 von Home Assistant abspielen können, bei Amazon Echo geht das meist nicht |
+| Adresse | die interne aus Einstellungen → System → Netzwerk |
+| Lautstärke | 10–100 %, ab Werk 60 %; danach wie vorher |
+| Musik, die gerade lief | läuft nicht von selbst weiter |
+
+Event `event.portier_ereignis` mit Typ `anlage`, `aktion` (`scharf`, `unscharf`, `bewegung`, `alarm`) und `ort` (Name des Melders).
 
 ## Briefkasten
 
@@ -253,4 +303,4 @@ Geschwärzt sind IP- und MAC-Adressen, Zugangsdaten, E-Mail-Adressen und Standor
 
 ## Stand
 
-Version 0.9.0.
+Version 0.10.0.

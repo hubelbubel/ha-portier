@@ -159,12 +159,29 @@ Geht die Tür auf (Kontakt von `off` nach `on`), sucht Portier den neuesten Zuga
 | Bewertung | Bedingung | Protokoll | Foto | Nachricht |
 |---|---|---|---|---|
 | In Ordnung | in den 3 Minuten davor Finger, Summer oder Öffnen über HA, oder Schloss entriegelt bzw. Falle gezogen | „Tür geöffnet – nach Zugang von …“ | wenn „Tür geöffnet“ bei den Fotos gewählt | wenn „Tür geöffnet“ gewählt |
-| Ohne Zugang | nichts davor, Schloss nicht verriegelt (meist von innen) | „Tür geöffnet – ohne Zugang davor, wohl von innen“ | ja | wenn „Tür geöffnet“ gewählt |
-| Alarm | nichts davor und Schloss verriegelt | „Tür ohne Zugang geöffnet“, rot | ja | immer an alle gewählten Handys, als kritische Mitteilung (iPhone) bzw. Alarmkanal (Android) |
+| Ohne Zugang | nichts davor, Schloss nicht verriegelt und jemand zu Hause (meist von innen) | „Tür geöffnet – ohne Zugang davor, wohl von innen“ | ja | wenn „Tür geöffnet“ gewählt |
+| Alarm | nichts davor und Schloss verriegelt, oder niemand zu Hause | „Tür ohne Zugang geöffnet“, rot | ja | immer an alle gewählten Handys, als kritische Mitteilung (iPhone) bzw. Alarmkanal (Android) |
 
 Ist kein Handy gewählt oder keines der gewählten mehr in Home Assistant, erreicht der Alarm niemanden. Portier warnt dann unter Sicherheit und in Home Assistant unter Einstellungen → Reparaturen (geprüft beim Start, bei jeder Änderung der Einstellungen und stündlich).
 
-Ohne Türschloss gibt es keinen Alarm, denn Portier kann dann „von innen“ und „von außen ohne Zugang“ nicht unterscheiden. Ein Schlüssel im Zylinder meldet sich nicht: Wer die verriegelte Tür mit dem Schlüssel öffnet, löst den Alarm aus. Schließt die Tür, steht die Dauer am Eintrag. Event `event.portier_ereignis` mit Typ `tuer` und Attribut `bewertung` (`ok`, `ohne_zugang`, `einbruch`) für eigene Automationen.
+| Alarm bei leerem Haus („Alarm, wenn niemand zu Hause ist“, unter Sicherheit, ab Werk an) | Wert |
+|---|---|
+| Niemand zu Hause | alle Personen in Home Assistant mit zugeordnetem Handy sind weg; Personen ohne Handy zählen nicht mit |
+| Ort eines Bewohners unbekannt | kein Alarm |
+| Zugang in den 30 Minuten davor | kein Alarm, es darf jemand drin sein |
+| Beim Öffnen weg, nach der Wartezeit zu Hause gemeldet | kein Alarm |
+| Fehlalarm möglich | ein Gast ohne geortetes Handy öffnet mehr als 30 Minuten nach dem letzten Zugang von innen |
+
+| Bilder von vor dem Öffnen (unter Sicherheit, ab Werk an) | Wert |
+|---|---|
+| Wann | nur solange niemand zu Hause und die Tür zu ist |
+| Kamera | die Kamera zum Sprechen, sonst die an der Haustür |
+| Abstand | 5 s; braucht ein Bild länger als 1 s, das Vierfache dieser Zeit; nach einem Fehler 60 s |
+| Speicher | nur Arbeitsspeicher, höchstens 20 s |
+| Kamera liefert zweimal dasselbe Bild | zählt nicht, weil seine Zeit nicht stimmt; manche Integrationen geben ein Bild minutenlang aus dem Zwischenspeicher |
+| Gespeichert | nur bei einem Alarm: die Bilder, die 10 s und 5 s vor dem Öffnen am nächsten liegen |
+
+Ohne Türschloss gibt es nur den Alarm bei leerem Haus, denn Portier kann dann „von innen“ und „von außen ohne Zugang“ nicht unterscheiden. Ein Schlüssel im Zylinder meldet sich nicht: Wer die verriegelte Tür mit dem Schlüssel öffnet, löst den Alarm aus. Schließt die Tür, steht die Dauer am Eintrag. Event `event.portier_ereignis` mit Typ `tuer` und den Attributen `bewertung` (`ok`, `ohne_zugang`, `einbruch`) und `grund` (`verriegelt`, `leer`) für eigene Automationen.
 
 ## Briefkasten
 
@@ -194,7 +211,7 @@ ESPHome schickt das Ereignis „Fingerabdruck“ sofort, Sensorwerte wie „Last
 
 ## Datenschutz
 
-Fotos entstehen nur bei einem Ereignis (beim Klingeln drei), bleiben in Home Assistant und werden nach der eingestellten Frist gelöscht. Sie landen auch in HA-Backups. Zeigt die Kamera öffentlichen Raum (Gehweg, Straße), gelten die Regeln für Videoüberwachung; im Zweifel Fotos bei Zugängen ausschalten.
+Gespeichert werden Fotos nur bei einem Ereignis (beim Klingeln drei). Ist niemand zu Hause, hält Portier zusätzlich die letzten 20 Sekunden im Arbeitsspeicher, abschaltbar unter Sicherheit. Die Fotos bleiben in Home Assistant und werden nach der eingestellten Frist gelöscht. Sie landen auch in HA-Backups. Zeigt die Kamera öffentlichen Raum (Gehweg, Straße), gelten die Regeln für Videoüberwachung; im Zweifel Fotos bei Zugängen ausschalten.
 
 Benachrichtigungen enthalten das Foto. Der Knopf „Tür öffnen“ verlangt auf dem iPhone Face ID oder den Code; Android kennt diese Abfrage nicht, dort öffnet der Knopf ohne weitere Bestätigung. Ein Tipp auf die Benachrichtigung öffnet beim Klingeln das Live-Bild, sonst den Eintrag im Protokoll. Live-Bild und Gespräch zeichnet Portier nicht auf.
 
@@ -236,4 +253,4 @@ Geschwärzt sind IP- und MAC-Adressen, Zugangsdaten, E-Mail-Adressen und Standor
 
 ## Stand
 
-Version 0.8.2.
+Version 0.9.0.

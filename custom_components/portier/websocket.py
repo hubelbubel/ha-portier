@@ -257,6 +257,8 @@ async def ws_anlernen_abbrechen(
         probatio.Optional("klingel_laut"): bool,
         probatio.Optional("leise_ms"): probatio.All(int, probatio.Range(min=100, max=2000)),
         probatio.Optional("tuer_nachlauf"): probatio.All(int, probatio.Range(min=5, max=120)),
+        probatio.Optional("alarm_leer"): bool,
+        probatio.Optional("vorher_fotos"): bool,
         probatio.Optional("oeffnen_nur"): probatio.Any([str], None),
     }
 )
@@ -289,6 +291,10 @@ async def ws_einstellungen(
         e.leise_ms = msg["leise_ms"]
     if "tuer_nachlauf" in msg:
         e.tuer_nachlauf = msg["tuer_nachlauf"]
+    if "alarm_leer" in msg:
+        e.alarm_leer = msg["alarm_leer"]
+    if "vorher_fotos" in msg:
+        e.vorher_fotos = msg["vorher_fotos"]
     if "oeffnen_nur" in msg:
         nur = msg["oeffnen_nur"]
         bekannt = {b["id"] for b in await p.benutzer()}

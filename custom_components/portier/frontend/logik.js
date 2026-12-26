@@ -184,7 +184,7 @@ function tuerZusatz(e, ereignisse) {
 function tuerBeschreibung(e, ereignisse) {
   const offen = e.dauer != null ? ` · ${dauerText(e.dauer)} offen` : " · steht offen";
   if (e.bewertung === "einbruch") {
-    return { titel: "Tür ohne Zugang geöffnet", unter: `Schloss war verriegelt, kein Finger${offen}`, ton: "warn" };
+    return { titel: "Tür ohne Zugang geöffnet", unter: `${e.grund === "leer" ? "Niemand zu Hause, kein Finger" : "Schloss war verriegelt, kein Finger"}${offen}`, ton: "warn" };
   }
   if (e.bewertung === "ohne_zugang") {
     return { titel: "Tür geöffnet", unter: `Ohne Zugang davor, wohl von innen${offen}`, ton: "neutral" };
@@ -302,6 +302,23 @@ export function liveKameras({ kamera, sprechkamera }) {
 }
 
 export const LIVE_GUELTIG_MS = 10 * 60 * 1000;
+
+// Beschriftung eines Fotos: „10 s vor dem Öffnen“; ohne Zeiten (gewöhnliche Serie) keine
+export function fotoZeit(zeiten, nummer) {
+  const s = zeiten?.[nummer];
+  if (s == null) return null;
+  return s < 0 ? `${-s} s vor dem Öffnen` : "Beim Öffnen";
+}
+
+// Wer zählt beim Alarm für das leere Haus? { "Alex": "weg", … } → Satz für das Panel
+export function anwesenheitText(anwesenheit = {}) {
+  const alle = Object.entries(anwesenheit);
+  const geortet = alle.filter(([, z]) => z !== "ohne_ortung");
+  if (!geortet.length) return "Home Assistant ortet noch niemanden. Dafür unter Einstellungen → Personen jedem Bewohner sein Handy zuordnen.";
+  const wort = { zu_hause: "zu Hause", weg: "weg", unbekannt: "Ort unbekannt" };
+  const ohne = alle.filter(([, z]) => z === "ohne_ortung").map(([n]) => n);
+  return `Gerade: ${geortet.map(([n, z]) => `${n} ${wort[z]}`).join(", ")}.${ohne.length ? ` Ohne Handy, zählt nicht mit: ${ohne.join(", ")}.` : ""}`;
+}
 
 export const GERADE_MS = 2 * 60 * 1000;
 

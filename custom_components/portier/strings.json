@@ -119,7 +119,7 @@
   "issues": {
     "kein_empfaenger": {
       "title": "Front door alarm reaches no phone",
-      "description": "If the front door opens while the lock is locked and nobody was let in, Portier sends an alarm. Currently no phone is selected for it, or the selected phones no longer exist in Home Assistant. Select at least one phone in the “Portier” panel under Sicherheit → Benachrichtigungen."
+      "description": "If the front door opens without anyone being let in while the lock is locked or nobody is home, Portier sends an alarm. Currently no phone is selected for it, or the selected phones no longer exist in Home Assistant. Select at least one phone in the “Portier” panel under Sicherheit → Benachrichtigungen."
     }
   }
 }

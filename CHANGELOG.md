@@ -1,5 +1,12 @@
 # Änderungen
 
+## 0.9.0 – 26.12.2026
+
+- Neuer Alarm: Geht die Haustür ohne Zugang auf und ist niemand zu Hause, kommt dieselbe laute Mitteilung wie bei verriegeltem Schloss, auch wenn die Tür nur zugezogen war. Portier nutzt dafür die Personen aus Home Assistant, denen ein Handy zugeordnet ist.
+- Kein Alarm, wenn in den 30 Minuten davor jemand mit Finger, Summer oder Schloss hereinkam, oder wenn der Ort eines Bewohners unbekannt ist.
+- Neu bei jedem Alarm, während niemand zu Hause ist: bis zu zwei Bilder von etwa 10 und 5 Sekunden vor dem Öffnen. Portier merkt sie sich nur im Arbeitsspeicher und speichert sie erst bei einem Alarm.
+- Beides ist ab Werk an und lässt sich unter Sicherheit ausschalten. Dort steht auch, wen Portier gerade als zu Hause oder weg erkennt.
+
 ## 0.8.2 – 25.12.2026
 
 - Behoben: Nach einem Update blieb Portier manchmal ganz weiß, weil die App noch Teile der vorigen Version im Zwischenspeicher hatte. Jede Version lädt jetzt alle ihre Dateien neu.

@@ -2,7 +2,7 @@
 // Ohne Build-Schritt: ein Web Component, Daten über die Websocket-Befehle `portier/*`.
 
 import {
-  FINGER_NAMEN, HAND, bandProzent, beschreibung, datumKurz, direktlink, filtern, geoeffnetNach, geradeGeklingelt, geraeteName,
+  FINGER_NAMEN, HAND, anwesenheitText, bandProzent, beschreibung, datumKurz, direktlink, filtern, fotoZeit, geoeffnetNach, geradeGeklingelt, geraeteName,
   grossAnfang, gruppieren, initialen, klingelZahlen, liveKameras, oeffnet, schlossZustand, tagesZahlen, tuerNach, tuerZustand, uhrzeit,
   zahlenText, zusammenfassen,
 } from "./logik.js";
@@ -186,6 +186,7 @@ p.unter{margin:6px 4px 0;font-size:13px;color:var(--ds-text-2)}
 .zeilen{padding:4px 18px}
 .zeile{min-height:52px;display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid var(--ds-line);font-size:15px}
 .zeile:last-child{border-bottom:0}
+.zeile.lang{padding:12px 0}
 .zeile .wert{font-size:14px;color:var(--ds-text-2);display:flex;align-items:center;gap:8px;text-align:right}
 .lampe{width:8px;height:8px;border-radius:50%;background:var(--ds-ok)}.lampe.aus{background:var(--ds-error)}
 .schalter{appearance:none;-webkit-appearance:none;width:52px;height:32px;border-radius:16px;background:var(--ds-surface-3);position:relative;margin:0;cursor:pointer;flex:none;transition:background .2s var(--ds-ease)}
@@ -682,7 +683,7 @@ class PortierPanel extends HTMLElement {
     const zeigen = (rolle) => !!s.entitaeten[rolle];
     let html = `<h1 class="titel">Sicherheit</h1><p class="unter">${s.demo ? "Demo ohne ESP" : esc(s.geraet)}</p>`;
     if (s.alarm_ohne_empfaenger) {
-      html += `<p class="hinweis" role="alert" style="margin-top:16px;color:var(--ds-error)">Kein Handy für den Alarm gewählt. Geht die Tür bei verriegeltem Schloss ohne Zugang auf, erfährt es niemand. ${this._admin ? "Unten bei Benachrichtigungen mindestens ein Handy wählen." : "Ein Administrator kann hier ein Handy wählen."}</p>`;
+      html += `<p class="hinweis" role="alert" style="margin-top:16px;color:var(--ds-error)">Kein Handy für den Alarm gewählt. Geht die Tür ohne Zugang auf, erfährt es niemand. ${this._admin ? "Unten bei Benachrichtigungen mindestens ein Handy wählen." : "Ein Administrator kann hier ein Handy wählen."}</p>`;
     }
     if (zeigen("aktiv")) {
       html += `<label class="karte abschnitt" style="display:flex;align-items:center;gap:14px;margin-top:16px"><span style="flex:1"><h3>Fingerabdruck aktiv</h3><span class="leise" style="display:block;margin-top:4px;font-size:13px;line-height:1.35">Ausgeschaltet öffnet die Tür nur noch über Home Assistant.</span></span>
@@ -774,8 +775,15 @@ class PortierPanel extends HTMLElement {
     if (!s.tuerkontakt) return "";
     const jetzt = s.einstellungen.tuer_nachlauf;
     const werte = [...new Set([5, 10, 20, 30, 45, 60, 90, 120, jetzt])].sort((a, b) => a - b);
-    return `<section class="karte zeilen" style="margin-top:10px" aria-label="Türkontakt"><div class="zeile"><span><span style="display:block">Auf das Schloss warten</span><span class="leise" style="font-size:12px;line-height:1.4">So lange nach dem Öffnen darf die Meldung von Finger oder Schloss noch kommen.${s.alarm_moeglich ? " Bei Fehlalarmen erhöhen; der Alarm kommt dann entsprechend später." : ""}</span></span>
-      <select data-aktion="tuer-nachlauf" aria-label="Auf das Schloss warten" ${this._admin ? "" : "disabled"}>${werte.map((x) => `<option value="${x}" ${x === jetzt ? "selected" : ""}>${x} s</option>`).join("")}</select></div></section>`;
+    return `<section class="karte zeilen" style="margin-top:10px" aria-label="Türkontakt"><div class="zeile lang"><span><span style="display:block">Auf das Schloss warten</span><span class="leise" style="font-size:12px;line-height:1.4">So lange nach dem Öffnen darf die Meldung von Finger oder Schloss noch kommen.${s.alarm_moeglich ? " Bei Fehlalarmen erhöhen; der Alarm kommt dann entsprechend später." : ""}</span></span>
+      <select data-aktion="tuer-nachlauf" aria-label="Auf das Schloss warten" ${this._admin ? "" : "disabled"}>${werte.map((x) => `<option value="${x}" ${x === jetzt ? "selected" : ""}>${x} s</option>`).join("")}</select></div>
+      ${this._schalterZeile("alarm-leer", "Alarm, wenn niemand zu Hause ist", `Geht die Tür dann ohne Zugang auf, kommt der laute Alarm, auch wenn sie nur zugezogen war. ${esc(anwesenheitText(s.anwesenheit))}`, s.einstellungen.alarm_leer)}
+      ${s.einstellungen.alarm_leer && (s.kamera || s.sprechkamera) ? this._schalterZeile("vorher-fotos", "Bilder von vor dem Öffnen", "Ist niemand zu Hause, merkt sich Portier etwa alle 5 Sekunden ein Bild im Arbeitsspeicher. Gespeichert werden sie nur bei einem Alarm. Bei Akku-Kameras besser ausschalten.", s.einstellungen.vorher_fotos) : ""}</section>`;
+  }
+
+  _schalterZeile(aktion, name, text, an) {
+    return `<label class="zeile lang"><span><span style="display:block">${name}</span><span class="leise" style="display:block;font-size:12px;line-height:1.4">${text}</span></span>
+      <input type="checkbox" role="switch" class="schalter" style="flex:none" data-aktion="${aktion}" ${an ? "checked" : ""} ${this._admin ? "" : "disabled"}></label>`;
   }
 
   _schlossFoto() {
@@ -803,7 +811,7 @@ class PortierPanel extends HTMLElement {
     if (s.schloss) bei.push(["schloss", "Schloss öffnet"]);
     if (s.tuerkontakt) bei.push(["tuer", "Tür geöffnet"]);
     let html = `<section class="karte abschnitt" aria-label="Benachrichtigungen"><h3>Benachrichtigungen</h3>
-      <p class="leise" style="margin:4px 0 0;font-size:13px;line-height:1.4">Mit Foto. Beim Klingeln mit Knopf „Tür öffnen“ – auf dem iPhone erst nach Face ID, und nur 10 Minuten lang.${s.tuerkontakt && s.schloss ? " Geht die Tür bei verriegeltem Schloss ohne Zugang auf, kommt immer eine kritische Mitteilung." : ""}</p>`;
+      <p class="leise" style="margin:4px 0 0;font-size:13px;line-height:1.4">Mit Foto. Beim Klingeln mit Knopf „Tür öffnen“ – auf dem iPhone erst nach Face ID, und nur 10 Minuten lang.${s.alarm_moeglich ? " Der Alarm „Tür ohne Zugang geöffnet“ kommt immer, als kritische Mitteilung." : ""}</p>`;
     if (!s.notify_dienste.length) {
       return html + '<p class="leise" style="margin:12px 0 0;font-size:13px">Kein Handy gefunden. Dafür muss die Home-Assistant-App auf dem Handy angemeldet sein.</p></section>';
     }
@@ -845,9 +853,9 @@ class PortierPanel extends HTMLElement {
     const hauptbild = bildId && n ? `${bildId}_${n}` : bildId;
     let html = `<div class="kopf">${this._zurueckKnopf(s.zurueckText || "Protokoll")}<span style="flex:1"></span>${this._admin ? `<button class="ikon" data-aktion="eintrag-loeschen" data-wert="${e.id}" aria-label="Eintrag löschen">${icon("muell", 20)}</button>` : ""}</div>
       <div class="inhalt"><div class="foto">${hauptbild ? `<img data-bild="${hauptbild}" alt="Foto der Kamera">` : `<span>${this._stand.kamera ? "Kein Foto" : "Keine Kamera eingerichtet"}</span>`}
-        <span class="marke-o" style="left:14px;bottom:14px">${datumKurz(e.zeit)} · ${uhrzeit(e.zeit)}</span>${b.ton === "warn" ? `<span class="badge">${{ unbekannt: "Unbekannt", schloss: "Blockiert", sperre: "Gesperrt", tuer: "Ohne Zugang" }[e.art] || "Abgelehnt"}</span>` : ""}</div>
+        <span class="marke-o" style="left:14px;bottom:14px">${datumKurz(e.zeit)} · ${uhrzeit(e.zeit)}${fotoZeit(e.foto_zeiten, n) ? ` · ${fotoZeit(e.foto_zeiten, n)}` : ""}</span>${b.ton === "warn" ? `<span class="badge">${{ unbekannt: "Unbekannt", schloss: "Blockiert", sperre: "Gesperrt", tuer: "Ohne Zugang" }[e.art] || "Abgelehnt"}</span>` : ""}</div>
       ${e.bilder > 1 ? `<div class="serie" role="group" aria-label="Fotoserie">${Array.from({ length: e.bilder }, (_, i) =>
-        `<button class="${i === n ? "an" : ""}" data-aktion="serie" data-wert="${i}" aria-label="Foto ${i + 1}" aria-pressed="${i === n}"><img data-bild="${bildId}${i ? `_${i}` : ""}" alt=""></button>`).join("")}</div>` : ""}
+        `<button class="${i === n ? "an" : ""}" data-aktion="serie" data-wert="${i}" aria-label="Foto ${i + 1}${fotoZeit(e.foto_zeiten, i) ? `, ${fotoZeit(e.foto_zeiten, i)}` : ""}" aria-pressed="${i === n}"><img data-bild="${bildId}${i ? `_${i}` : ""}" alt=""></button>`).join("")}</div>` : ""}
       <h1 class="titel" style="margin-top:20px;font-size:24px${b.ton === "warn" ? ";color:var(--ds-error)" : ""}">${esc(b.titel)}</h1><p class="unter" style="font-size:14px">${esc(b.unter)}${e.konfidenz ? ` · Übereinstimmung ${e.konfidenz}` : ""}</p>`;
     if (e.art === "klingel" && this._stand.darf_oeffnen !== false && !geoeffnetNach(e, this._stand.ereignisse) && Date.now() - new Date(e.zeit) < 10 * 60 * 1000) {
       html += `<section class="karte detail-oeffnen">${this._haltenKnopf()}<span><span style="display:block;font-size:16px;font-weight:500">Noch jemand da?</span><span class="leise" style="font-size:13px">Gedrückt halten öffnet die Tür.</span></span></section>`;
@@ -1075,6 +1083,10 @@ class PortierPanel extends HTMLElement {
       await this._hass.callService("number", "set_value", { entity_id: this._stand.entitaeten.summer_dauer, value: Number(e.target.value) });
     } else if (aktion === "leise-dauer") {
       await this._ws({ type: "portier/einstellungen", leise_ms: Number(e.target.value) });
+    } else if (aktion === "alarm-leer") {
+      await this._ws({ type: "portier/einstellungen", alarm_leer: e.target.checked });
+    } else if (aktion === "vorher-fotos") {
+      await this._ws({ type: "portier/einstellungen", vorher_fotos: e.target.checked });
     } else if (aktion === "tuer-nachlauf") {
       await this._ws({ type: "portier/einstellungen", tuer_nachlauf: Number(e.target.value) });
     } else if (aktion === "aufbewahrung") {

@@ -14,7 +14,7 @@ from typing import Any
 
 from homeassistant.components.camera import async_get_image
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN
+from homeassistant.const import STATE_HOME, STATE_UNAVAILABLE, STATE_UNKNOWN
 from homeassistant.core import (
     CALLBACK_TYPE,
     Context,
@@ -27,8 +27,10 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import (
+    TrackStates,
     async_call_later,
     async_track_state_change_event,
+    async_track_state_change_filtered,
     async_track_state_report_event,
     async_track_time_interval,
 )
@@ -55,6 +57,7 @@ from .const import (
 )
 from .esp import EspGeraet
 from .schloss import zubehoer
+from .vorlauf import Vorlauf
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -131,6 +134,8 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         self.verzeichnis = g.Verzeichnis()
         self.anlernen: Anlernen | None = None
         self.letztes: g.Ereignis | None = None
+        kamera_vorher = sprechkamera or kamera
+        self.vorlauf = Vorlauf(hass, entry, kamera_vorher) if kamera_vorher else None
         self.klingelmeldung: dict[str, Any] | None = None  # für die Diagnose
         self._store: Store[dict[str, Any]] = Store(
             hass, STORE_VERSION, f"{DOMAIN}.{entry.entry_id}"
@@ -223,6 +228,12 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             self._abmelden.append(
                 async_track_state_change_event(self.hass, self.kontakt, self._bei_kontakt)
             )
+            self._abmelden.append(
+                async_track_state_change_filtered(
+                    self.hass, TrackStates(False, set(), {"person"}), self._bei_anwesenheit
+                ).async_remove
+            )
+            self._vorlauf_pruefen()
         if self.ausloeser:
             self._abmelden.append(
                 async_track_state_change_event(self.hass, self.ausloeser, self._bei_regung)
@@ -243,6 +254,8 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         for abmelden in self._abmelden:
             abmelden()
         self._abmelden.clear()
+        if self.vorlauf:
+            self.vorlauf.setzen(False)
         if self._anlern_frist:
             self._anlern_frist()
         if self._summer_pruefung:
@@ -416,17 +429,60 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         zustand = self.hass.states.get(self.schloss) if self.schloss else None
         return zustand is not None and zustand.state in ("locked", "locking")
 
+    # --- Anwesenheit ----------------------------------------------------------------
+
+    def anwesenheit(self) -> dict[str, str]:
+        """Bewohner → zu_hause, weg, unbekannt oder ohne_ortung (zählt nicht mit)."""
+        stand = {}
+        for z in self.hass.states.async_all("person"):
+            if not z.attributes.get("device_trackers"):
+                stand[z.name] = "ohne_ortung"
+            elif z.state in (STATE_UNKNOWN, STATE_UNAVAILABLE):
+                stand[z.name] = "unbekannt"
+            else:
+                stand[z.name] = "zu_hause" if z.state == STATE_HOME else "weg"
+        return stand
+
+    def haus_leer(self) -> bool:
+        """Sind sicher alle georteten Bewohner weg? Im Zweifel nein, der Alarm ist laut."""
+        geortet = {z for z in self.anwesenheit().values() if z != "ohne_ortung"}
+        return geortet == {"weg"}
+
+    def _alarm_leer(self) -> bool:
+        return self.verzeichnis.einstellungen.alarm_leer and self.haus_leer()
+
+    @callback
+    def _bei_anwesenheit(self, _event: Event[EventStateChangedData]) -> None:
+        self._vorlauf_pruefen()
+        async_dispatcher_send(self.hass, SIGNAL_AKTUALISIERT)
+
+    @callback
+    def _vorlauf_pruefen(self) -> None:
+        """Bilder nur vorhalten, solange niemand zu Hause und die Tür zu ist."""
+        if self.vorlauf is None or self.kontakt is None:
+            return
+        kontakt = self.hass.states.get(self.kontakt)
+        self.vorlauf.setzen(
+            self.verzeichnis.einstellungen.vorher_fotos
+            and self._alarm_leer()
+            and kontakt is not None
+            and kontakt.state == "off"
+        )
+
     @callback
     def _bei_kontakt(self, event: Event[EventStateChangedData]) -> None:
         neu, alt = event.data["new_state"], event.data["old_state"]
         if neu is None or alt is None:
             return
         if alt.state == "off" and neu.state == "on":
-            eintrag = self.verzeichnis.tuer_geoeffnet(dt_util.now(), self._schloss_verriegelt())
+            vorher = self.vorlauf.auswahl() if self.vorlauf else []
+            eintrag = self.verzeichnis.tuer_geoeffnet(
+                dt_util.now(), self._schloss_verriegelt(), self._alarm_leer()
+            )
             self.letztes = eintrag
             self.geaendert()
             self.config_entry.async_create_task(
-                self.hass, self._tuer_pruefen(eintrag), f"{DOMAIN} {eintrag.id}"
+                self.hass, self._tuer_pruefen(eintrag, vorher), f"{DOMAIN} {eintrag.id}"
             )
         elif (
             alt.state == "on"
@@ -434,21 +490,44 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             and self.verzeichnis.tuer_geschlossen(dt_util.now())
         ):
             self.geaendert()
+        self._vorlauf_pruefen()
 
-    async def _tuer_pruefen(self, eintrag: g.Ereignis) -> None:
+    async def _tuer_pruefen(self, eintrag: g.Ereignis, vorher: list[tuple[int, bytes]]) -> None:
         """Foto sofort (solange die Person noch in der Tür steht), dann kurz warten, ob die
-        Meldung von Finger oder Schloss noch nachkommt, erst dann Event und Nachricht."""
+        Meldung von Finger oder Schloss noch nachkommt, erst dann Event und Nachricht. Die
+        Bilder von `vorher` werden nur bei einem Alarm gespeichert."""
+        start = self.hass.loop.time()
         einst = self.verzeichnis.einstellungen
         if self.kamera and (eintrag.bewertung != g.TUER_OK or g.TUER in einst.fotos_bei):
             await self._foto(eintrag, 0)
         nachlauf = einst.tuer_nachlauf
-        await asyncio.sleep(nachlauf)
+        # Ein langsames Foto zählt zur Wartezeit, damit der Alarm nicht noch später kommt
+        await asyncio.sleep(max(0.0, start + nachlauf - self.hass.loop.time()))
         if self.verzeichnis.finde(eintrag.id) is None:
             return
         zeit = datetime.fromisoformat(eintrag.zeit) + timedelta(seconds=nachlauf)
-        self.verzeichnis.tuer_nachpruefen(eintrag, zeit)
+        self.verzeichnis.tuer_nachpruefen(eintrag, zeit, self._alarm_leer())
+        if eintrag.bewertung == g.TUER_EINBRUCH and vorher:
+            await self._vorher_speichern(eintrag, vorher)
         self._melden(eintrag)
         await self._benachrichtigen(eintrag)
+
+    async def _vorher_speichern(self, eintrag: g.Ereignis, vorher: list[tuple[int, bytes]]) -> None:
+        """Bilder von vor dem Öffnen hinter das Foto vom Öffnen hängen."""
+        zeiten = [0] * eintrag.bilder
+        ziele = []
+        for sekunden, inhalt in vorher:
+            ziele.append((self.bildpfad(eintrag.id, len(zeiten)), inhalt))
+            zeiten.append(-sekunden)
+
+        def schreiben() -> None:
+            for pfad, inhalt in ziele:
+                pfad.parent.mkdir(parents=True, exist_ok=True)
+                pfad.write_bytes(inhalt)
+
+        await self.hass.async_add_executor_job(schreiben)
+        eintrag.bild, eintrag.bilder, eintrag.foto_zeiten = True, len(zeiten), zeiten
+        self.geaendert()
 
     async def _fotos_und_nachricht(self, eintrag: g.Ereignis) -> None:
         """Fotos aufnehmen (beim Klingeln eine Serie), nach dem ersten benachrichtigen."""
@@ -613,8 +692,12 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
 
     @property
     def alarm_moeglich(self) -> bool:
-        """Mit Türkontakt und Schloss gibt es den Alarm „ohne Zugang geöffnet“."""
-        return self.kontakt is not None and self.schloss is not None
+        """Den Alarm „ohne Zugang geöffnet“ gibt es mit Türkontakt und dazu dem Schloss oder
+        georteten Bewohnern."""
+        if self.kontakt is None:
+            return False
+        geortet = any(z != "ohne_ortung" for z in self.anwesenheit().values())
+        return self.schloss is not None or (self.verzeichnis.einstellungen.alarm_leer and geortet)
 
     def alarm_ohne_empfaenger(self) -> bool:
         """Der Alarm käme bei niemandem an: kein Handy gewählt oder keines davon da."""
@@ -640,6 +723,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
     @callback
     def einstellungen_geaendert(self) -> None:
         self._empfaenger_pruefen()
+        self._vorlauf_pruefen()
         self.geaendert()
 
     def _text(self, eintrag: g.Ereignis) -> tuple[str, str]:
@@ -659,7 +743,9 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
 
     def _tuer_text(self, eintrag: g.Ereignis, uhr: str) -> tuple[str, str]:
         if eintrag.bewertung == g.TUER_EINBRUCH:
-            return "Haustür geöffnet – ohne Zugang!", f"Das Schloss war verriegelt · {uhr}"
+            leer = eintrag.grund == g.GRUND_LEER
+            warum = "Es ist niemand zu Hause" if leer else "Das Schloss war verriegelt"
+            return "Haustür geöffnet – ohne Zugang!", f"{warum} · {uhr}"
         if eintrag.bewertung == g.TUER_OHNE:
             return "Haustür geöffnet", f"Ohne Finger oder Schloss davor · {uhr}"
         bezug = self.verzeichnis.finde(eintrag.bezug or "")
@@ -1106,6 +1192,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             "anlernen": asdict(self.anlernen) if self.anlernen else None,
             "leise_moeglich": self.leise_moeglich,
             "alarm_moeglich": self.alarm_moeglich,
+            "anwesenheit": self.anwesenheit(),
             "alarm_ohne_empfaenger": self.alarm_ohne_empfaenger(),
         }
 

@@ -41,10 +41,15 @@ POST_SPERRE = timedelta(minutes=10)  # so lange nach „Post ist da“ zählt de
 # Bewertung einer Türöffnung
 TUER_OK = "ok"  # kurz davor Finger, Summer, Öffnen über HA oder Schloss entriegelt
 TUER_OHNE = "ohne_zugang"  # nichts davor, Schloss nicht verriegelt: meist von innen
-TUER_EINBRUCH = "einbruch"  # nichts davor und das Schloss war verriegelt
+TUER_EINBRUCH = "einbruch"  # nichts davor, Schloss verriegelt oder niemand zu Hause
 TUER_BEWERTUNGEN: tuple[str, ...] = (TUER_OK, TUER_OHNE, TUER_EINBRUCH)
 # So lange vor dem Öffnen der Tür zählt ein Zugang (Auto-Unlock entriegelt oft früher)
 TUER_FENSTER = timedelta(minutes=3)
+# Alarm bei leerem Haus: Nach einem Zugang darf so lange jemand drin sein, etwa ein Gast oder
+# ein Bewohner, dessen Handy die Ankunft noch nicht gemeldet hat
+LEER_FENSTER = timedelta(minutes=30)
+GRUND_VERRIEGELT = "verriegelt"
+GRUND_LEER = "leer"
 
 # Aktionen des Schlosses im Protokoll
 ENTRIEGELT = "entriegelt"
@@ -120,6 +125,9 @@ class Ereignis:
     bewertung: str | None = None  # bei art „tuer“: ok, ohne_zugang, einbruch
     bezug: str | None = None  # bei art „tuer“: Ereignis, das die Tür freigegeben hat
     dauer: int | None = None  # bei art „tuer“: Sekunden, die die Tür offen stand
+    grund: str | None = None  # bei „einbruch“: verriegelt oder leer (niemand zu Hause)
+    # Sekunden je Foto, gemessen am Öffnen (−10 = davor); leer bei gewöhnlichen Serien
+    foto_zeiten: list[int] = field(default_factory=list)
 
 
 @dataclass
@@ -139,6 +147,8 @@ class Einstellungen:
     leise_ms: int = 500  # Haltedauer des Summers beim leisen Öffnen
     # Türkontakt: so viele Sekunden darf die Meldung von Finger oder Schloss nachkommen
     tuer_nachlauf: int = 10
+    alarm_leer: bool = True  # Tür ohne Zugang geöffnet und niemand zu Hause: Alarm
+    vorher_fotos: bool = True  # dazu Bilder von kurz vor dem Öffnen
     # Wer über Portier öffnen darf: IDs der HA-Benutzer, dazu immer Administratoren.
     # None: alle Benutzer
     oeffnen_nur: list[str] | None = None
@@ -353,10 +363,10 @@ class Verzeichnis:
         letzte = next((e for e in self.ereignisse[:100] if e.art == POST), None)
         return letzte is not None and zeit - datetime.fromisoformat(letzte.zeit) < POST_SPERRE
 
-    def zugang_vor(self, zeit: datetime) -> Ereignis | None:
+    def zugang_vor(self, zeit: datetime, fenster: timedelta = TUER_FENSTER) -> Ereignis | None:
         """Neuester Zugang (Finger, Summer über HA, Schloss entriegelt oder geöffnet) in
-        TUER_FENSTER vor `zeit`."""
-        grenze = zeit - TUER_FENSTER
+        `fenster` vor `zeit`."""
+        grenze = zeit - fenster
         for e in self.ereignisse[:50]:
             e_zeit = datetime.fromisoformat(e.zeit)
             if e_zeit < grenze:
@@ -367,27 +377,39 @@ class Verzeichnis:
                 return e
         return None
 
-    def tuer_geoeffnet(self, zeit: datetime, verriegelt: bool) -> Ereignis:
+    def tuer_geoeffnet(self, zeit: datetime, verriegelt: bool, leer: bool = False) -> Ereignis:
         """Türkontakt meldet offen: einordnen und ins Protokoll.
 
         Ohne Zugang davor ist das meist jemand, der von innen öffnet. War dabei das Schloss
         verriegelt, kann das nicht sein: Dann ist es ein Einbruch (oder ein Schlüssel, den
-        der Nutzer an dieser Tür nicht verwendet).
+        der Nutzer an dieser Tür nicht verwendet). Ebenso, wenn niemand zu Hause ist (`leer`)
+        und auch in der letzten halben Stunde niemand hereingekommen ist.
         """
         vorher = self.zugang_vor(zeit)
         if vorher is not None:
             return self.ereignis(TUER, zeit, bewertung=TUER_OK, bezug=vorher.id)
-        return self.ereignis(TUER, zeit, bewertung=TUER_EINBRUCH if verriegelt else TUER_OHNE)
+        grund = None
+        if verriegelt:
+            grund = GRUND_VERRIEGELT
+        elif leer and self.zugang_vor(zeit, LEER_FENSTER) is None:
+            grund = GRUND_LEER
+        eintrag = self.ereignis(TUER, zeit, bewertung=TUER_EINBRUCH if grund else TUER_OHNE)
+        eintrag.grund = grund
+        return eintrag
 
-    def tuer_nachpruefen(self, eintrag: Ereignis, bis: datetime) -> bool:
+    def tuer_nachpruefen(self, eintrag: Ereignis, bis: datetime, leer: bool = False) -> bool:
         """Kam der Zugang erst kurz nach dem Öffnen an (Schloss meldet verzögert)? Dann ist
-        die Öffnung doch in Ordnung. Gibt True zurück, wenn sich etwas geändert hat."""
+        die Öffnung doch in Ordnung. Ist inzwischen jemand als zu Hause gemeldet, entfällt der
+        Alarm wegen leerem Haus. Gibt True zurück, wenn sich etwas geändert hat."""
         if eintrag.bewertung == TUER_OK:
             return False
         vorher = self.zugang_vor(bis)
         if vorher is None:
+            if eintrag.grund == GRUND_LEER and not leer:
+                eintrag.bewertung, eintrag.grund = TUER_OHNE, None
+                return True
             return False
-        eintrag.bewertung = TUER_OK
+        eintrag.bewertung, eintrag.grund = TUER_OK, None
         eintrag.bezug = vorher.id
         return True
 

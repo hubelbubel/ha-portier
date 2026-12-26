@@ -172,6 +172,16 @@ test("Klingelmeldung öffnet das Live-Bild, nach 10 Minuten die Fotos", () => {
   assert.deepEqual(direktlink(`?ansicht=live&ereignis=neu&zeit=${zeit}`, [], nach(11)), { ansicht: "klingel", ereignis: "neu" });
 });
 
+test("Alarm bei leerem Haus: Text, Fotozeiten und wer mitzählt", async () => {
+  const { anwesenheitText, fotoZeit } = await import("../custom_components/portier/frontend/logik.js");
+  const t = { id: "t", zeit: um(15, 9, 0), art: "tuer", bewertung: "einbruch", grund: "leer", dauer: null };
+  assert.equal(beschreibung(t, [t]).unter, "Niemand zu Hause, kein Finger · steht offen");
+  assert.deepEqual([0, 1, 2].map((n) => fotoZeit([0, -11, -6], n)), ["Beim Öffnen", "11 s vor dem Öffnen", "6 s vor dem Öffnen"]);
+  assert.equal(fotoZeit([], 0), null);
+  assert.equal(anwesenheitText({ Alex: "weg", Kim: "zu_hause", Tablet: "ohne_ortung" }), "Gerade: Alex weg, Kim zu Hause. Ohne Handy, zählt nicht mit: Tablet.");
+  assert.match(anwesenheitText({ Tablet: "ohne_ortung" }), /ortet noch niemanden/);
+});
+
 test("Portier kurz nach dem Klingeln geöffnet: höchstens 2 Minuten", () => {
   const nach = (min) => new Date(2026, 11, 15, 8, 15 + min);
   assert.equal(geradeGeklingelt(ereignisse, nach(1)), "k");

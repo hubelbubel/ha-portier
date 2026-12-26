@@ -51,6 +51,16 @@ async def async_get_config_entry_diagnostics(
             "personen": stand["personen"],
             "ohne_namen": stand["ohne_namen"],
             "fehlversuche": stand["fehlversuche"],
+            "anwesenheit": stand["anwesenheit"],
+            "haus_leer": coordinator.haus_leer(),
+            "bilder_vorher": {
+                "kamera": v.kamera,
+                "laeuft": v.laeuft,
+                "bilder": len(v.bilder),
+                "dauer_s": v.dauer,
+            }
+            if (v := coordinator.vorlauf)
+            else None,
             "letzte_klingelmeldung": coordinator.klingelmeldung,
             "anlernen": stand["anlernen"],
             "ereignisse": stand["ereignisse"][:EREIGNISSE],

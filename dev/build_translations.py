@@ -151,8 +151,8 @@ ISSUES: dict[str, dict[str, T]] = {
     "kein_empfaenger": {
         "title": ("Alarm an der Haustür erreicht kein Handy", "Front door alarm reaches no phone"),
         "description": (
-            "Geht die Haustür bei verriegeltem Schloss ohne Zugang auf, schickt Portier einen Alarm. Zurzeit ist kein Handy dafür gewählt, oder die gewählten Handys gibt es in Home Assistant nicht mehr. Wähle im Panel „Portier“ unter Sicherheit → Benachrichtigungen mindestens ein Handy.",
-            "If the front door opens while the lock is locked and nobody was let in, Portier sends an alarm. Currently no phone is selected for it, or the selected phones no longer exist in Home Assistant. Select at least one phone in the “Portier” panel under Sicherheit → Benachrichtigungen.",
+            "Geht die Haustür ohne Zugang auf, obwohl das Schloss verriegelt oder niemand zu Hause ist, schickt Portier einen Alarm. Zurzeit ist kein Handy dafür gewählt, oder die gewählten Handys gibt es in Home Assistant nicht mehr. Wähle im Panel „Portier“ unter Sicherheit → Benachrichtigungen mindestens ein Handy.",
+            "If the front door opens without anyone being let in while the lock is locked or nobody is home, Portier sends an alarm. Currently no phone is selected for it, or the selected phones no longer exist in Home Assistant. Select at least one phone in the “Portier” panel under Sicherheit → Benachrichtigungen.",
         ),
     },
 }

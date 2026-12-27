@@ -159,6 +159,12 @@ async def test_panel_befehle(hass: HomeAssistant, loaded: MockConfigEntry, esp: 
     stand = await senden(type="portier/stand")
     assert stand["personen"][0]["finger"] == {"rechts_zeige": 0}
     assert stand["entitaeten"]["tueroeffner"] == esp.ids["tueroeffner"]
+    # Listen des Panels: alle dürfen sie lesen, nur die verlangten Tage kommen
+    portier(loaded).verzeichnis.ereignis("klingel", dt_util.now() - timedelta(days=40))
+    liste = await senden(type="portier/ereignisse", filter="klingel")
+    assert len(liste["eintraege"]) == 1 and liste["weitere"] is False
+    (eintrag,) = await senden(type="portier/ereignis", ereignis_id=liste["eintraege"][0]["id"])
+    assert eintrag == liste["eintraege"][0]
     await senden(type="portier/oeffnen")
     assert esp.aufrufe["switch"][0].data["entity_id"] == esp.ids["tueroeffner"]
     await senden(type="portier/einstellungen", aufbewahrung_tage=7, fotos_bei=["unbekannt"])

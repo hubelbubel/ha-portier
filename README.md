@@ -11,9 +11,9 @@ Portier arbeitet mit einem selbstgebauten Fingerabdruck-Öffner: ESP32 mit Grow-
 
 | Bereich | Was du bekommst |
 |---|---|
-| Protokoll | Zeitleiste aller Zugänge, unbekannten Finger, Sperren und Klingeln, mit Foto; unbekannte Versuche kurz hintereinander werden zusammengefasst |
+| Protokoll | Zeitleiste aller Zugänge, unbekannten Finger, Sperren und Klingeln, mit Foto; unbekannte Versuche kurz hintereinander werden zusammengefasst. Zuerst die letzten 3 Tage mit Einträgen, „Ältere Einträge laden“ holt je 7 weitere |
 | Live-Bild | Eine oder zwei Türkameras live auf einer Seite, mit Gegensprechen, Ton und Öffnen; ein Tipp auf die Klingelmeldung führt direkt dorthin, siehe [Live-Bild und Gegensprechen](#live-bild-und-gegensprechen) |
-| Klingel | Eigener Verlauf als Fotogalerie; zu jedem Klingeln eine Serie aus 3 Fotos (sofort, nach 2 s und 5 s) und ob danach geöffnet wurde |
+| Klingel | Eigener Verlauf als Fotogalerie; zu jedem Klingeln eine Serie aus 3 Fotos (sofort, nach 2 s und 5 s) und ob danach geöffnet wurde. Zuerst die letzten 3 Tage, an denen es geklingelt hat, ältere auf Knopfdruck |
 | Benachrichtigungen | An die Home-Assistant-App, mit Foto; beim Klingeln mit Knopf „Tür öffnen“ (iPhone: nur nach Face ID, 10 Minuten gültig) |
 | Öffnen über HA | Wird die Tür über App, Dashboard, Panel oder Benachrichtigung geöffnet, steht es mit dem Namen des HA-Benutzers im Protokoll |
 | Wer öffnen darf | Alle HA-Benutzer (Standard) oder nur ausgewählte, siehe [Öffnen dürfen](#öffnen-dürfen) |
@@ -303,4 +303,4 @@ Geschwärzt sind IP- und MAC-Adressen, Zugangsdaten, E-Mail-Adressen und Standor
 
 ## Stand
 
-Version 0.10.0.
+Version 0.11.0.

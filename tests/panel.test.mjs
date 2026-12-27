@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  anlageZustand, bandProzent, beschreibung, direktlink, filtern, geradeGeklingelt, geraeteName, klingelZahlen, gruppieren, liveKameras, nachBereich, restSekunden, sprechHindernis, tagName, tagesZahlen, tuerZustand, zahlenText, zusammenfassen,
+  anlageZustand, bandProzent, beschreibung, direktlink, geradeGeklingelt, geraeteName, gruppieren, liveKameras, nachBereich, restSekunden, sprechHindernis, tagName, tagesZahlen, tuerZustand, vereinen, zahlenText, zusammenfassen,
 } from "../custom_components/portier/frontend/logik.js";
 
 const jetzt = new Date(2026, 11, 15, 9, 0);
@@ -52,9 +52,7 @@ test("Beschreibungen", () => {
   assert.equal(beschreibung(ereignisse[1], [perApp, ereignisse[1]]).unter, "Geöffnet von Mama");
 });
 
-test("Filter und Tagesband", () => {
-  assert.equal(filtern(ereignisse, "unbekannt").length, 3);
-  assert.equal(filtern(ereignisse, "klingel").length, 1);
+test("Tagesband", () => {
   assert.equal(bandProzent(um(15, 14, 0)), 50);
   assert.equal(bandProzent(um(15, 3, 0)), 0);
   assert.equal(bandProzent(um(15, 23, 30)), 100);
@@ -67,14 +65,7 @@ test("Zustand der Tür", () => {
   assert.equal(tuerZustand({}).titel, "Bereit");
 });
 
-test("Klingel: Zahlen der Woche und Gerätenamen", () => {
-  const liste = [
-    { zeit: um(15, 8, 18), art: "zugang", person: "Alex" },
-    { zeit: um(15, 8, 15), art: "klingel" },
-    { zeit: um(12, 11, 0), art: "klingel" },
-    { zeit: um(1, 11, 0), art: "klingel" },
-  ];
-  assert.deepEqual(klingelZahlen(liste, jetzt), { heute: 1, woche: 2, verpasst: 1 });
+test("Gerätenamen", () => {
   assert.equal(geraeteName("mobile_app_pixel_7"), "Pixel 7");
 });
 
@@ -119,7 +110,6 @@ test("Türschloss im Protokoll: am Schloss, über Home Assistant, blockiert", as
   assert.equal(beschreibung({ art: "schloss", aktion: "blockiert", quelle: "schloss" }).ton, "warn");
   assert.equal(beschreibung({ art: "schloss", aktion: "verriegelt", quelle: "schloss" }).ton, "neutral");
   assert.equal(oeffnet({ art: "schloss", aktion: "verriegelt" }), false);
-  assert.deepEqual(filtern([{ art: "schloss" }, { art: "zugang" }], "schloss"), [{ art: "schloss" }]);
   const z = schlossZustand("locked", "off");
   assert.equal(z.titel, "Verriegelt");
   assert.equal(z.tuer, "Tür zu");
@@ -149,16 +139,12 @@ test("Türkontakt: Zugang mit „Tür nach … auf“, von innen, ohne Zugang", 
   assert.equal(beschreibung(liste[1], liste).titel, "Tür geöffnet");
   assert.deepEqual(beschreibung(liste[0], liste), { titel: "Tür ohne Zugang geöffnet", unter: "Schloss war verriegelt, kein Finger · steht offen", ton: "warn" });
   assert.equal(dauerText(3700), "1 h 2 min");
-  assert.equal(klingelZahlen(liste, jetzt).verpasst, 0);
-  assert.deepEqual(filtern(liste, "alle").map((e) => e.id), ["t2", "t1", "k", "z"]);
-  assert.equal(filtern(liste, "tuer").length, 3);
 });
 
 test("Post im Protokoll und in den Zahlen des Tages", () => {
   const liste = [{ id: "p", zeit: um(15, 8, 5), art: "post", bild: true }];
   assert.deepEqual(beschreibung(liste[0], liste), { titel: "Post ist da", unter: "Briefkasten · mit Foto", ton: "neutral" });
   assert.equal(zahlenText(tagesZahlen(liste, jetzt)), "0 Zugänge · Post 08:05");
-  assert.equal(filtern(liste, "post").length, 1);
 });
 
 test("Klingelmeldung öffnet das Live-Bild, nach 10 Minuten die Fotos", () => {
@@ -216,7 +202,6 @@ test("Alarmanlage: Einträge im Protokoll und Zustand der Karte", () => {
   assert.equal(e("unscharf", { wer: "Alex", quelle: "zugang" }).unter, "Alex · Durch Zugang");
   const tuer = { art: "tuer", bewertung: "einbruch", grund: "scharf", dauer: 4 };
   assert.equal(beschreibung(tuer).unter, "Alarmanlage scharf, kein Finger · 4 s offen");
-  assert.equal(filtern([tuer, { art: "anlage" }, { art: "zugang" }], "anlage").length, 2);
   const a = { zustand: "scharf", haustuer: true, melder: { x: true }, roboter_unterwegs: false };
   assert.equal(anlageZustand(a).unter, "Überwacht: Haustür und 1 Bewegungsmelder.");
   assert.match(anlageZustand({ ...a, roboter_unterwegs: true }).unter, /Saugroboter/);
@@ -229,4 +214,11 @@ test("Restzeit und Gruppen nach Bereich", () => {
   assert.equal(restSekunden(new Date(+jetzt - 5000).toISOString(), jetzt), 0);
   const g = nachBereich([{ id: 1, bereich: "Bad" }, { id: 2, bereich: "Bad" }, { id: 3, bereich: null }]);
   assert.deepEqual(g.map((x) => [x.name, x.eintraege.length]), [["Bad", 2], ["Ohne Bereich", 1]]);
+});
+
+test("Listen vereinen: ohne Doppelte, neueste zuerst, die erste Fassung gilt", () => {
+  const neu = { ...ereignisse[1], person: "neu" };
+  const alle = vereinen([neu, ereignisse[4]], [ereignisse[0], ereignisse[1], ereignisse[6]]);
+  assert.deepEqual(alle.map((e) => e.id), ["a", "k", "u1", "g"]);
+  assert.equal(alle[1].person, "neu");
 });

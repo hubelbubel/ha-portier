@@ -11,6 +11,7 @@ Home-Assistant-Integration (Domain `portier`, per HACS installierbar). Entstande
 - Alarmanlage: Regeln, PIN und gespeicherte Einstellungen in `geraet/anlage.py`, Zustände und Fristen in `alarmanlage.py`, Licht und Ton in `signale.py` (stellt danach alles zurück), Entität in `alarm_control_panel.py` (entsteht erst beim Einschalten). Ton aus `dev/ton.py`. Ab Werk aus; der Türalarm bei leerem Haus oder verriegeltem Schloss ist davon unabhängig. Die PIN nie in `stand()` oder Diagnose ausgeben.
 - `esp.py`: findet die Entitäten am ESP über ihre ESPHome-Namen (`ROLLEN` in `const.py`). Namen in `esphome/portier-tuer.yaml` und `ROLLEN` gehören zusammen.
 - `frontend/live.js`: Live-Bild und Gegensprechen (`camera`, `talk_camera`) über das HA-Element `ha-camera-stream` (`toggleMicrophone`, ab 2026.11); ohne HTTPS spricht die App über `hass.auth.external` (`webrtc/stream/start`). Liegt außerhalb der Teile, die `_zeichnen` ersetzt, sonst reißt das Bild ab.
+- Listen im Panel: Filter und Tage rechnet `Verzeichnis.auszug` (`portier/ereignisse`, 3 Tage mit Einträgen, je Knopfdruck 7 mehr). `portier/stand` enthält nur heute, gestern und den neuesten Eintrag je Art; ältere einzelne Einträge holt `portier/ereignis`.
 - `websocket.py`, `bild.py`, `frontend/`: Panel ohne Build-Schritt; reine Funktionen in `frontend/logik.js` mit Node-Tests.
 - `esphome/`: Konfiguration für Nachbauer, nur `!secret`-Verweise, nie echte Zugangsdaten.
 - Demo ohne ESP: Gerät `demo` im Config-Flow (Sandkasten).

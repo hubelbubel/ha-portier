@@ -81,16 +81,10 @@ export function gruppieren(eintraege, jetzt = new Date()) {
   return gruppen;
 }
 
-export function filtern(ereignisse, filter) {
-  if (filter === "zugang") return ereignisse.filter((e) => e.art === "zugang");
-  if (filter === "unbekannt") return ereignisse.filter((e) => ["unbekannt", "abgelehnt", "sperre"].includes(e.art));
-  if (filter === "klingel") return ereignisse.filter((e) => e.art === "klingel");
-  if (filter === "schloss") return ereignisse.filter((e) => e.art === "schloss");
-  if (filter === "tuer") return ereignisse.filter((e) => e.art === "tuer");
-  if (filter === "anlage") return ereignisse.filter((e) => e.art === "anlage" || e.grund === "scharf");
-  if (filter === "post") return ereignisse.filter((e) => e.art === "post");
-  // Unter „Alle“ steht eine Öffnung nach Zugang schon beim Zugang („Tür gleich auf“)
-  return ereignisse.filter((e) => !(e.art === "tuer" && e.bewertung === "ok" && e.bezug));
+// Zwei Listen (neueste zuerst) ohne Doppelte zu einer; bei gleicher id gilt die erste
+export function vereinen(a, b) {
+  const ids = new Set(a.map((e) => e.id));
+  return [...a, ...b.filter((e) => !ids.has(e.id))].sort((x, y) => new Date(y.zeit) - new Date(x.zeit));
 }
 
 export function tagesZahlen(ereignisse, jetzt = new Date()) {
@@ -208,18 +202,6 @@ export function schlossZustand(zustand, tuer) {
     jammed: { titel: "Blockiert", ton: "fehler", bild: "zu" },
   }[zustand] || { titel: "Nicht erreichbar", ton: "fehler", bild: "zu" };
   return { ...z, tuer: tuerText, erreichbar: zustand in { locked: 1, unlocked: 1, open: 1, opening: 1, unlocking: 1, locking: 1, jammed: 1 } };
-}
-
-export function klingelZahlen(ereignisse, jetzt = new Date()) {
-  const klingeln = ereignisse.filter((e) => e.art === "klingel");
-  const woche = new Date(jetzt);
-  woche.setDate(jetzt.getDate() - 6);
-  woche.setHours(0, 0, 0, 0);
-  return {
-    heute: klingeln.filter((e) => tagName(e.zeit, jetzt) === "Heute").length,
-    woche: klingeln.filter((e) => new Date(e.zeit) >= woche).length,
-    verpasst: klingeln.filter((e) => new Date(e.zeit) >= woche && !geoeffnetNach(e, ereignisse) && !tuerNach(e, ereignisse)).length,
-  };
 }
 
 // „mobile_app_pixel_7“ -> „Pixel 7“

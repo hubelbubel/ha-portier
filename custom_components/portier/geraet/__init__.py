@@ -97,6 +97,21 @@ ESPHOME_TYPEN: dict[str, str] = {
 }
 
 MAX_EREIGNISSE = 1000
+# Auswahl der Listen im Panel; „klingel“ ist auch die Ansicht Klingel
+FILTER: tuple[str, ...] = (
+    "alle",
+    ZUGANG,
+    UNBEKANNT,
+    KLINGEL,
+    SCHLOSS,
+    TUER,
+    POST,
+    ANLAGE,
+)
+# So lange nach dem Klingeln gilt ein Öffnen als Antwort darauf
+KLINGEL_FENSTER = timedelta(minutes=5)
+# Einträge rund um einen einzelnen, damit das Panel ihn beschreiben kann
+UMFELD = timedelta(minutes=30)
 FEHLVERSUCH_FENSTER = timedelta(minutes=10)
 
 
@@ -378,6 +393,86 @@ class Verzeichnis:
         self.abgeschnitten = []
         return alt
 
+    # --- Listen für das Panel -------------------------------------------------------
+
+    def aktuelle(self, jetzt: datetime) -> list[Ereignis]:
+        """Einträge von heute und gestern, dazu der neueste jeder Art (neueste zuerst)."""
+        ab = jetzt.date() - timedelta(days=1)
+        arten: set[str] = set()
+        aus = []
+        for e in self.ereignisse:
+            if _tag(e, jetzt) >= ab or e.art not in arten:
+                aus.append(e)
+            arten.add(e.art)
+        return aus
+
+    def auszug(
+        self, filter_: str, tage: int, jetzt: datetime
+    ) -> tuple[list[Ereignis], list[Ereignis], bool]:
+        """Die neuesten `tage` Tage, an denen es passende Einträge gibt.
+
+        Gezählt werden nur Tage mit Einträgen: Wer selten Besuch hat, sieht unter Klingel
+        trotzdem die letzten. Dazu die Einträge, die zur Beschreibung nötig sind (Tür und
+        Zugang), und ob es ältere gibt.
+        """
+        gewaehlt: list[Ereignis] = []
+        gesehen: set[date] = set()
+        weitere = False
+        for e in self.ereignisse:
+            if not _passt(e, filter_):
+                continue
+            tag = _tag(e, jetzt)
+            if tag not in gesehen and len(gesehen) == tage:
+                weitere = True
+                break
+            gesehen.add(tag)
+            gewaehlt.append(e)
+        return gewaehlt, self._bezuege(gewaehlt), weitere
+
+    def umfeld(self, ereignis_id: str) -> list[Ereignis]:
+        """Ein Eintrag mit allem, was kurz davor und danach war (neueste zuerst)."""
+        eintrag = self.finde(ereignis_id)
+        if eintrag is None:
+            raise VerzeichnisFehler("ereignis_unbekannt")
+        zeit = datetime.fromisoformat(eintrag.zeit)
+        nah = [e for e in self.ereignisse if abs(datetime.fromisoformat(e.zeit) - zeit) <= UMFELD]
+        ids = {e.id for e in (*nah, *self._bezuege(nah))}
+        return [e for e in self.ereignisse if e.id in ids]
+
+    def _bezuege(self, eintraege: list[Ereignis]) -> list[Ereignis]:
+        """Einträge außerhalb der Liste, auf die sie sich beziehen: der Zugang zu einer Öffnung
+        der Tür, die Öffnung zu einem Zugang und was auf ein Klingeln folgte."""
+        ids = {e.id for e in eintraege}
+        bezug = {e.bezug for e in eintraege if e.bezug}
+        for e in eintraege:
+            if e.art == KLINGEL:
+                bezug.update(x.id for x in self._nach_klingeln(e))
+        return [e for e in self.ereignisse if e.id not in ids and (e.id in bezug or e.bezug in ids)]
+
+    def _nach_klingeln(self, klingel: Ereignis) -> list[Ereignis]:
+        """Zugang, Öffnen am Schloss und Tür innerhalb von KLINGEL_FENSTER nach dem Klingeln."""
+        zeit = datetime.fromisoformat(klingel.zeit)
+        aus = []
+        for e in reversed(self.ereignisse[: self.ereignisse.index(klingel)]):
+            danach = datetime.fromisoformat(e.zeit) - zeit
+            if danach >= KLINGEL_FENSTER:
+                break
+            if danach < timedelta(0):
+                continue  # verspätet gemeldet, war schon vorher
+            if e.art in (ZUGANG, TUER) or (e.art == SCHLOSS and e.aktion in OEFFNENDE_AKTIONEN):
+                aus.append(e)
+        return aus
+
+    def klingel_zahlen(self, jetzt: datetime) -> dict[str, int]:
+        """Klingeln heute und in 7 Tagen, und wie oft danach niemand geöffnet hat."""
+        ab = jetzt.date() - timedelta(days=6)
+        woche = [e for e in self.ereignisse if e.art == KLINGEL and _tag(e, jetzt) >= ab]
+        return {
+            "heute": sum(_tag(e, jetzt) == jetzt.date() for e in woche),
+            "woche": len(woche),
+            "verpasst": sum(not self._nach_klingeln(e) for e in woche),
+        }
+
     def post_gesperrt(self, zeit: datetime) -> bool:
         """Kam in den letzten POST_SPERRE schon Post? Dann ist das Öffnen nur das Nachfassen
         der Klappe (oder das Leeren) und wird nicht noch einmal gemeldet."""
@@ -499,6 +594,22 @@ class Verzeichnis:
             einstellungen=Einstellungen(**daten.get("einstellungen", {})),
             anlage=AnlageDaten(**daten.get("anlage", {})),
         )
+
+
+def _tag(e: Ereignis, jetzt: datetime) -> date:
+    """Kalendertag des Eintrags in der Zeitzone von `jetzt`."""
+    return datetime.fromisoformat(e.zeit).astimezone(jetzt.tzinfo).date()
+
+
+def _passt(e: Ereignis, filter_: str) -> bool:
+    if filter_ == "alle":
+        # Eine Öffnung nach Zugang steht schon beim Zugang („Tür gleich auf“)
+        return not (e.art == TUER and e.bewertung == TUER_OK and e.bezug)
+    if filter_ == UNBEKANNT:
+        return e.art in (UNBEKANNT, ABGELEHNT, SPERRE)
+    if filter_ == ANLAGE:
+        return e.art == ANLAGE or e.grund == GRUND_SCHARF
+    return e.art == filter_
 
 
 def demo(jetzt: datetime) -> Verzeichnis:

@@ -1218,10 +1218,28 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             "demo_zustand": self.demo_schloss,
         }
 
+    def _eintraege(self, ereignisse: list[g.Ereignis]) -> list[dict[str, Any]]:
+        namen = {p.id: p.name for p in self.verzeichnis.personen.values()}
+        return [{**asdict(e), "person": namen.get(e.person_id or "")} for e in ereignisse]
+
+    def liste(self, filter_: str, tage: int) -> dict[str, Any]:
+        """Einträge der neuesten Tage für Protokoll und Klingel."""
+        eintraege, bezuege, weitere = self.verzeichnis.auszug(filter_, tage, dt_util.now())
+        return {
+            "eintraege": self._eintraege(eintraege),
+            "bezuege": self._eintraege(bezuege),
+            "weitere": weitere,
+        }
+
+    def letzte_eintraege(self, anzahl: int) -> list[dict[str, Any]]:
+        return self._eintraege(self.verzeichnis.ereignisse[:anzahl])
+
+    def umfeld(self, ereignis_id: str) -> list[dict[str, Any]]:
+        return self._eintraege(self.verzeichnis.umfeld(ereignis_id))
+
     def stand(self) -> dict[str, Any]:
         v = self.verzeichnis
         jetzt = dt_util.now()
-        namen = {p.id: p.name for p in v.personen.values()}
         return {
             "demo": self.demo,
             "geraet": self.esp.name if self.esp else None,
@@ -1239,9 +1257,8 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
                 for p in sorted(v.personen.values(), key=lambda p: p.name.casefold())
             ],
             "ohne_namen": v.ohne_namen(),
-            "ereignisse": [
-                {**asdict(e), "person": namen.get(e.person_id or "")} for e in v.ereignisse[:300]
-            ],
+            "ereignisse": self._eintraege(v.aktuelle(jetzt)),
+            "klingel": v.klingel_zahlen(jetzt),
             "fehlversuche": v.fehlversuche(jetzt),
             "einstellungen": asdict(v.einstellungen),
             "anlage": self.anlage.stand(),

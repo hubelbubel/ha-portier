@@ -67,6 +67,38 @@ async def ws_stand(
     conn.send_result(msg["id"], stand)
 
 
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): "portier/ereignisse",
+        probatio.Optional("filter", default="alle"): probatio.In(g.FILTER),
+        probatio.Optional("tage", default=3): probatio.All(int, probatio.Range(min=1)),
+    }
+)
+@websocket_api.async_response
+@_mit_portier
+async def ws_ereignisse(
+    hass: HomeAssistant,
+    conn: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    p: PortierCoordinator,
+) -> None:
+    conn.send_result(msg["id"], p.liste(msg["filter"], msg["tage"]))
+
+
+@websocket_api.websocket_command(
+    {probatio.Required("type"): "portier/ereignis", probatio.Required("ereignis_id"): str}
+)
+@websocket_api.async_response
+@_mit_portier
+async def ws_ereignis(
+    hass: HomeAssistant,
+    conn: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    p: PortierCoordinator,
+) -> None:
+    conn.send_result(msg["id"], p.umfeld(msg["ereignis_id"]))
+
+
 @websocket_api.websocket_command({probatio.Required("type"): "portier/abonnieren"})
 @websocket_api.async_response
 @_mit_portier
@@ -411,6 +443,8 @@ async def ws_ereignis_loeschen(
 def async_register(hass: HomeAssistant) -> None:
     for befehl in (
         ws_stand,
+        ws_ereignisse,
+        ws_ereignis,
         ws_abonnieren,
         ws_oeffnen,
         ws_schloss,

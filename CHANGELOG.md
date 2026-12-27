@@ -1,5 +1,11 @@
 # Änderungen
 
+## 0.11.0 – 27.12.2026
+
+- Protokoll und Klingel laden nur noch die letzten 3 Tage mit Einträgen und ihre Fotos. „Ältere Einträge laden“ am Ende der Liste holt jeweils 7 weitere Tage.
+- Tage ohne Einträge zählen nicht mit: Unter Klingel stehen immer die letzten 3 Tage, an denen es geklingelt hat, auch wenn das Wochen her ist. Dasselbe gilt für jeden Filter im Protokoll.
+- So kommst du jetzt an alle gespeicherten Einträge (höchstens 1000). Bisher war nach den neuesten 120 Schluss.
+
 ## 0.10.0 – 26.12.2026
 
 - Neu: Alarmanlage. Unter Sicherheit einschalten, dann „Einrichten und testen“. Ab Werk ist sie aus.

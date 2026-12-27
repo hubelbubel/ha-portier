@@ -230,3 +230,81 @@ def test_zuordnung_loesen_laesst_den_finger_im_sensor() -> None:
     assert v.naechste_freie_id(200) == 0  # 4 bleibt belegt
     with pytest.raises(g.VerzeichnisFehler):
         v.finger_loesen(4)
+
+
+def _am(tag: int, stunde: int, minute: int = 0) -> datetime:
+    return datetime(2026, 12, tag, stunde, minute, tzinfo=JETZT.tzinfo)
+
+
+def test_auszug_zaehlt_nur_tage_mit_eintraegen() -> None:
+    v = g.Verzeichnis()
+    for tag in (1, 2, 5, 9, 14):
+        v.ereignis(g.KLINGEL, _am(tag, 10))
+        v.ereignis(g.POST, _am(tag, 11))
+    v.ereignis(g.ZUGANG, _am(15, 8), finger_id=1)
+
+    def tage(filter_: str, n: int) -> tuple[list[int], bool]:
+        eintraege, _, weitere = v.auszug(filter_, n, JETZT)
+        return [datetime.fromisoformat(e.zeit).day for e in eintraege], weitere
+
+    assert tage("alle", 3) == ([15, 14, 14, 9, 9], True)
+    assert tage("klingel", 3) == ([14, 9, 5], True)
+    assert tage("klingel", 5) == ([14, 9, 5, 2, 1], False)
+    assert tage("zugang", 3) == ([15], False)
+    assert tage("schloss", 3) == ([], False)
+
+
+def test_auszug_rechnet_tage_in_der_zeitzone_von_home_assistant() -> None:
+    v = g.Verzeichnis()
+    # 23:30 UTC ist in Berlin schon der nächste Tag
+    v.ereignis(g.KLINGEL, datetime(2026, 12, 13, 23, 30, tzinfo=ZoneInfo("UTC")))
+    v.ereignis(g.KLINGEL, _am(14, 10))
+    eintraege, _, weitere = v.auszug("klingel", 1, JETZT)
+    assert len(eintraege) == 2 and not weitere
+
+
+def test_auszug_filter() -> None:
+    v = g.Verzeichnis()
+    zugang = v.ereignis(g.ZUGANG, _am(15, 7), finger_id=1)
+    ok = v.tuer_geoeffnet(_am(15, 7, 1), verriegelt=False)
+    v.ereignis(g.UNBEKANNT, _am(15, 7, 30))
+    v.ereignis(g.SPERRE, _am(15, 7, 31))
+    scharf = v.tuer_geoeffnet(_am(15, 8), verriegelt=False, scharf=True)
+    eintraege, bezuege, _ = v.auszug("alle", 3, JETZT)
+    # Die Öffnung nach Zugang steht beim Zugang, kommt aber für dessen Text mit
+    assert ok not in eintraege and zugang in eintraege and bezuege == [ok]
+    assert [e.art for e in v.auszug("unbekannt", 3, JETZT)[0]] == [g.SPERRE, g.UNBEKANNT]
+    assert v.auszug("tuer", 3, JETZT)[:2] == ([scharf, ok], [zugang])
+    assert v.auszug("anlage", 3, JETZT)[0] == [scharf]
+
+
+def test_klingeln_mit_antwort_und_zahlen_der_woche() -> None:
+    v = g.Verzeichnis()
+    v.ereignis(g.KLINGEL, _am(1, 11))
+    v.ereignis(g.KLINGEL, _am(12, 11))
+    v.ereignis(g.ZUGANG, _am(12, 11, 6), finger_id=1)  # zu spät, keine Antwort
+    v.ereignis(g.KLINGEL, _am(15, 8, 15))
+    v.ereignis(g.SCHLOSS, _am(15, 8, 16), aktion=g.VERRIEGELT, quelle=g.QUELLE_SCHLOSS)
+    antwort = v.ereignis(g.ZUGANG, _am(15, 8, 18), finger_id=1)
+    assert v.auszug("klingel", 3, JETZT)[1] == [antwort]
+    assert v.klingel_zahlen(JETZT) == {"heute": 1, "woche": 2, "verpasst": 1}
+
+
+def test_aktuelle_heute_gestern_und_je_art_der_neueste() -> None:
+    v = g.Verzeichnis()
+    v.ereignis(g.ZUGANG, _am(3, 8), finger_id=1)
+    alt = v.ereignis(g.ZUGANG, _am(4, 8), finger_id=1)
+    gestern = v.ereignis(g.KLINGEL, _am(14, 0, 5))
+    heute = v.ereignis(g.KLINGEL, _am(15, 8))
+    assert v.aktuelle(JETZT) == [heute, gestern, alt]
+
+
+def test_umfeld_eines_alten_eintrags() -> None:
+    v = g.Verzeichnis()
+    v.ereignis(g.POST, _am(3, 8))
+    klingel = v.ereignis(g.KLINGEL, _am(3, 10))
+    zugang = v.ereignis(g.ZUGANG, _am(3, 10, 2), finger_id=1)
+    v.ereignis(g.POST, _am(3, 12))
+    assert v.umfeld(klingel.id) == [zugang, klingel]
+    with pytest.raises(g.VerzeichnisFehler, match="ereignis_unbekannt"):
+        v.umfeld("weg")

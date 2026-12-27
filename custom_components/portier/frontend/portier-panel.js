@@ -2,9 +2,9 @@
 // Ohne Build-Schritt: ein Web Component, Daten über die Websocket-Befehle `portier/*`.
 
 import {
-  FINGER_NAMEN, HAND, anlageZustand, anwesenheitText, bandProzent, beschreibung, datumKurz, dauerText, direktlink, filtern, fotoZeit, geoeffnetNach, geradeGeklingelt, geraeteName,
-  grossAnfang, gruppieren, initialen, klingelZahlen, liveKameras, nachBereich, oeffnet, restSekunden, schlossZustand, tagesZahlen, tuerNach, tuerZustand, uhrzeit,
-  zahlenText, zusammenfassen,
+  FINGER_NAMEN, HAND, anlageZustand, anwesenheitText, bandProzent, beschreibung, datumKurz, dauerText, direktlink, fotoZeit, geoeffnetNach, geradeGeklingelt, geraeteName,
+  grossAnfang, gruppieren, initialen, liveKameras, nachBereich, oeffnet, restSekunden, schlossZustand, tagesZahlen, tuerNach, tuerZustand, uhrzeit,
+  vereinen, zahlenText, zusammenfassen,
 } from "./logik.js";
 import { BRUECKE, TOKENS } from "./design.js";
 import { Live } from "./live.js";
@@ -161,6 +161,8 @@ p.unter{margin:6px 4px 0;font-size:13px;color:var(--ds-text-2)}
 .eintrag .text span{display:block;font-size:13px;color:var(--ds-text-2);margin-top:3px}
 .eintrag .pfeil{margin-top:14px;color:var(--ds-text-3);flex:none}
 .leer{margin:40px 12px;text-align:center;color:var(--ds-text-2);font-size:14px;line-height:1.5}
+.laedt{animation:rein .3s .4s both}
+.aeltere{margin-top:20px}
 .leer .stark{display:block;color:var(--ds-text);font-size:18px;margin-bottom:6px}
 /* Reiterleiste: schwebende Glasleiste, der gewählte Reiter als goldene Pille mit Namen */
 .nav{position:absolute;z-index:3;left:12px;right:12px;bottom:12px;display:flex;gap:4px;padding:6px;border-radius:var(--ds-pill);background:var(--ds-glass);-webkit-backdrop-filter:var(--ds-blur);backdrop-filter:var(--ds-blur);box-shadow:var(--ds-shadow);border:1px solid var(--ds-line)}
@@ -264,10 +266,14 @@ label.feld input{display:block;width:100%;margin-top:6px;height:52px;border-radi
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 `;
 
+const LAEDT = '<div class="leer laedt" role="status">Wird geladen …</div>';
+
 // Übersteht, dass Home Assistant das Panel beim Zurückkehren in die App abhängt oder neu baut:
 // `bis` = so lange kommt das Live-Bild dann wieder, `erledigt` = dieses Klingeln wurde geschlossen
 const liveMerker = { bis: 0, erledigt: null };
 const LIVE_MERKEN_MS = 60 * 1000;
+const TAGE_ANFANG = 3;
+const TAGE_MEHR = 7;
 
 class PortierPanel extends HTMLElement {
   constructor() {
@@ -278,6 +284,9 @@ class PortierPanel extends HTMLElement {
     this._leise = localStorage.getItem("portier-leise") === "1"; // je Gerät gemerkt
     this._stand = null;
     this._schicht = null; // {typ, ...}
+    this._listen = {}; // je Filter: {tage, eintraege, alle, weitere}, kommt vom Server
+    this._tage = {}; // je Filter: so viele Tage mit Einträgen zeigen, sonst TAGE_ANFANG
+    this._einzeln = []; // nachgeladener Eintrag aus einer älteren Benachrichtigung, mit Umfeld
     this._urls = new Map();
     this._signatur = "";
   }
@@ -420,13 +429,65 @@ class PortierPanel extends HTMLElement {
   }
 
   async _laden() {
+    const filter = this._listenFilter;
     try {
-      this._stand = await this._hass.callWS({ type: "portier/stand" });
+      const [stand, liste] = await Promise.all([
+        this._hass.callWS({ type: "portier/stand" }),
+        filter ? this._listeHolen(filter) : null,
+      ]);
+      this._stand = stand;
+      this._listen = {}; // die anderen Listen sind jetzt womöglich veraltet
+      if (liste) this._listen[filter] = liste;
     } catch (err) {
       this._fehler(err);
       return;
     }
     this._zeichnen();
+  }
+
+  // Welche Liste die gezeigte Ansicht braucht
+  get _listenFilter() {
+    return { protokoll: this._filter, klingel: "klingel" }[this._ansicht] || null;
+  }
+
+  async _listeHolen(filter) {
+    const tage = this._tage[filter] || TAGE_ANFANG;
+    const l = await this._hass.callWS({ type: "portier/ereignisse", filter, tage });
+    return { tage, eintraege: l.eintraege, alle: vereinen(l.eintraege, l.bezuege), weitere: l.weitere };
+  }
+
+  // Liste der Ansicht. Fehlt sie oder sind es zu wenige Tage, wird sie geholt und neu gezeichnet.
+  _liste(filter) {
+    const da = this._listen[filter];
+    const tage = this._tage[filter] || TAGE_ANFANG;
+    const schluessel = `${filter} ${tage}`;
+    if (da?.tage !== tage && this._holt !== schluessel) {
+      this._holt = schluessel;
+      this._listeHolen(filter).then((l) => {
+        this._listen[filter] = l;
+      }, (err) => {
+        // Bei den Tagen bleiben, die schon da sind; der Knopf lässt sich noch einmal drücken
+        if (da) this._tage[filter] = da.tage;
+        this._fehler(err);
+      }).finally(() => {
+        if (this._holt === schluessel) this._holt = null;
+        if (this.isConnected && this._hass && this._listen[filter] && this._listenFilter === filter) this._zeichnen();
+      });
+    }
+    return da;
+  }
+
+  // Ältere Einträge kommen erst auf Wunsch: 3 Tage am Anfang, je Tippen 7 weitere
+  _aeltereKnopf(filter, liste) {
+    if (!liste.weitere) return "";
+    const holt = (this._tage[filter] || TAGE_ANFANG) !== liste.tage;
+    return `<button class="knopf aeltere" data-aktion="aeltere" data-wert="${filter}" ${holt ? "disabled" : ""}>${holt ? "Wird geladen …" : "Ältere Einträge laden"}</button>`;
+  }
+
+  // Beim Verlassen einer Ansicht wieder mit wenigen Tagen anfangen
+  _einklappen() {
+    for (const f of Object.keys(this._tage)) delete this._listen[f];
+    this._tage = {};
   }
 
   _ws(nachricht) {
@@ -589,17 +650,19 @@ class PortierPanel extends HTMLElement {
     if (s.anlage?.aktiv || s.ereignisse.some((e) => e.art === "anlage")) filter.push(["anlage", "Alarmanlage"]);
     html += `<div class="chips filter" role="group" aria-label="Filter">${filter.map(([id, n]) =>
       `<button class="chip ${this._filter === id ? "an" : ""}" aria-pressed="${this._filter === id}" data-aktion="filter" data-wert="${id}">${n}</button>`).join("")}</div>`;
-    const liste = zusammenfassen(filtern(s.ereignisse, this._filter));
+    const geladen = this._liste(this._filter);
+    if (!geladen) return html + LAEDT;
+    const liste = zusammenfassen(geladen.eintraege);
     if (!liste.length) {
       html += `<div class="leer"><span class="stark">Noch ruhig hier</span>Sobald jemand einen Finger auflegt oder klingelt, steht es in diesem Protokoll.</div>`;
       return html;
     }
-    for (const g of gruppieren(liste.slice(0, 120))) {
+    for (const g of gruppieren(liste)) {
       html += `<h2 class="gruppe">${g.name}</h2><div class="karte liste-karte">`;
-      for (const e of g.eintraege) html += this._eintrag(e);
+      for (const e of g.eintraege) html += this._eintrag(e, geladen.alle);
       html += "</div>";
     }
-    return html;
+    return html + this._aeltereKnopf(this._filter, geladen);
   }
 
   // Türschloss (Nuki): Zustand, Türkontakt, Batterie und Bedienung. Verriegeln mit einem
@@ -652,7 +715,7 @@ class PortierPanel extends HTMLElement {
 
   _klingel() {
     const s = this._stand;
-    const k = klingelZahlen(s.ereignisse);
+    const k = s.klingel;
     let html = `<h1 class="titel">Klingel</h1><p class="unter">Heute ${k.heute}× · in 7 Tagen ${k.woche}×${k.verpasst ? ` · ${k.verpasst} nicht geöffnet` : ""}</p>`;
     if (!s.entitaeten.klingel && !s.demo) {
       html += '<p class="hinweis" style="margin-top:16px">Am ESP gibt es kein Event „Klingel“. Mit der ESPHome-Konfiguration aus dem Repo landet jedes Klingeln hier.</p>';
@@ -662,15 +725,16 @@ class PortierPanel extends HTMLElement {
     if (liveKameras(s).alle.length) {
       html += `<button class="karte live-start" data-aktion="live"><span class="rund">${icon("kamera")}</span><span style="flex:1"><span style="display:block;font-size:16px;font-weight:600">Live ansehen</span><span class="leise" style="font-size:13px">Bild der Haustür, sprechen und öffnen</span></span><span class="leise">${icon("weiter", 18)}</span></button>`;
     }
-    const liste = s.ereignisse.filter((e) => e.art === "klingel");
-    if (!liste.length) {
+    const liste = this._liste("klingel");
+    if (!liste) return html + LAEDT;
+    if (!liste.eintraege.length) {
       return html + '<div class="leer"><span class="stark">Noch hat niemand geklingelt</span>Jedes Klingeln landet hier, mit einer kurzen Fotoserie der Türkamera.</div>';
     }
-    for (const g of gruppieren(liste.slice(0, 120))) {
+    for (const g of gruppieren(liste.eintraege)) {
       html += `<h2 class="gruppe">${g.name}</h2><div class="galerie">`;
       for (const e of g.eintraege) {
-        const offen = geoeffnetNach(e, s.ereignisse) || tuerNach(e, s.ereignisse);
-        const text = offen ? esc(beschreibung(e, s.ereignisse).unter) : "Nicht geöffnet";
+        const offen = geoeffnetNach(e, liste.alle) || tuerNach(e, liste.alle);
+        const text = offen ? esc(beschreibung(e, liste.alle).unter) : "Nicht geöffnet";
         html += `<button class="besuch" data-aktion="detail" data-wert="${e.id}" aria-label="Klingeln um ${uhrzeit(e.zeit)}, ${text}">
           <span class="besuch-bild">${e.bild ? `<img data-bild="${e.id}" alt="">` : icon("klingel", 28)}
           <span class="marke-o" style="left:10px;bottom:10px">${uhrzeit(e.zeit)}</span>${e.bilder > 1 ? `<span class="anzahl">${e.bilder} Fotos</span>` : ""}</span>
@@ -678,11 +742,11 @@ class PortierPanel extends HTMLElement {
       }
       html += "</div>";
     }
-    return html;
+    return html + this._aeltereKnopf("klingel", liste);
   }
 
-  _eintrag(e) {
-    const b = beschreibung(e, this._stand.ereignisse);
+  _eintrag(e, ereignisse) {
+    const b = beschreibung(e, ereignisse);
     const bildId = e.bild_id || (e.bild ? e.id : null);
     const bild = bildId
       ? `<img data-bild="${bildId}" alt="">`
@@ -1006,10 +1070,13 @@ class PortierPanel extends HTMLElement {
   }
 
   _detail(s) {
-    const liste = zusammenfassen(this._stand.ereignisse);
-    const e = liste.find((x) => x.id === s.id || x.versuche.some((v) => v.id === s.id));
-    if (!e) return this._kopfZurueck("Protokoll") + '<div class="leer">Dieser Eintrag ist nicht mehr da.</div>';
-    const b = beschreibung(e, this._stand.ereignisse);
+    const alle = vereinen(vereinen(this._stand.ereignisse, this._listen[this._listenFilter]?.alle || []), this._einzeln);
+    const e = zusammenfassen(alle).find((x) => x.id === s.id || x.versuche.some((v) => v.id === s.id));
+    if (!e) {
+      if (!s.gesucht) this._einzelnLaden(s);
+      return this._kopfZurueck("Protokoll") + (s.gesucht === "fertig" ? '<div class="leer">Dieser Eintrag ist nicht mehr da.</div>' : LAEDT);
+    }
+    const b = beschreibung(e, alle);
     const bildId = e.bild_id || (e.bild ? e.id : null);
     const n = Math.min(s.bild || 0, Math.max(0, (e.bilder || 1) - 1));
     const hauptbild = bildId && n ? `${bildId}_${n}` : bildId;
@@ -1019,7 +1086,7 @@ class PortierPanel extends HTMLElement {
       ${e.bilder > 1 ? `<div class="serie" role="group" aria-label="Fotoserie">${Array.from({ length: e.bilder }, (_, i) =>
         `<button class="${i === n ? "an" : ""}" data-aktion="serie" data-wert="${i}" aria-label="Foto ${i + 1}${fotoZeit(e.foto_zeiten, i) ? `, ${fotoZeit(e.foto_zeiten, i)}` : ""}" aria-pressed="${i === n}"><img data-bild="${bildId}${i ? `_${i}` : ""}" alt=""></button>`).join("")}</div>` : ""}
       <h1 class="titel" style="margin-top:20px;font-size:24px${b.ton === "warn" ? ";color:var(--ds-error)" : ""}">${esc(b.titel)}</h1><p class="unter" style="font-size:14px">${esc(b.unter)}${e.konfidenz ? ` · Übereinstimmung ${e.konfidenz}` : ""}</p>`;
-    if (e.art === "klingel" && this._stand.darf_oeffnen !== false && !geoeffnetNach(e, this._stand.ereignisse) && Date.now() - new Date(e.zeit) < 10 * 60 * 1000) {
+    if (e.art === "klingel" && this._stand.darf_oeffnen !== false && !geoeffnetNach(e, alle) && Date.now() - new Date(e.zeit) < 10 * 60 * 1000) {
       html += `<section class="karte detail-oeffnen">${this._haltenKnopf()}<span><span style="display:block;font-size:16px;font-weight:500">Noch jemand da?</span><span class="leise" style="font-size:13px">Gedrückt halten öffnet die Tür.</span></span></section>`;
     }
     if (e.versuche.length > 1) {
@@ -1033,6 +1100,15 @@ class PortierPanel extends HTMLElement {
     }
     if (bildId) html += `<div style="margin-top:24px"><a class="knopf" style="text-decoration:none;color:inherit" data-speichern="${bildId}" download="portier-${bildId}.jpg">Foto speichern</a></div>`;
     return html + "</div>";
+  }
+
+  // Eintrag aus einer Benachrichtigung, der älter ist als die geladenen Tage
+  async _einzelnLaden(s) {
+    s.gesucht = "laeuft";
+    // Ein Fehler heißt meist: gelöscht. Das steht dann auf der Seite.
+    this._einzeln = await this._hass.callWS({ type: "portier/ereignis", ereignis_id: s.id }).catch(() => []);
+    s.gesucht = "fertig";
+    if (this._schicht === s) this._schichtZeichnen();
   }
 
   _person(s) {
@@ -1148,7 +1224,7 @@ class PortierPanel extends HTMLElement {
     const { aktion, wert } = ziel.dataset;
     const s = this._schicht;
     switch (aktion) {
-      case "ansicht": this._ansicht = wert; this._zeichnen(); this.shadowRoot.querySelector(".inhalt").scrollTop = 0; break;
+      case "ansicht": this._einklappen(); this._ansicht = wert; this._zeichnen(); this.shadowRoot.querySelector(".inhalt").scrollTop = 0; break;
       case "anlage-schalten": {
         const scharf = wert === "scharf";
         const a = this._stand.anlage;
@@ -1181,7 +1257,8 @@ class PortierPanel extends HTMLElement {
         break;
       case "live-ton": this._live.tonUmschalten(); break;
       case "live-sprechen": await this._live.sprechenUmschalten(); break;
-      case "filter": this._filter = wert; this._zeichnen(); break;
+      case "filter": this._einklappen(); this._filter = wert; this._zeichnen(); break;
+      case "aeltere": this._tage[wert] = (this._tage[wert] || TAGE_ANFANG) + TAGE_MEHR; this._zeichnen(); break;
       case "detail": this._oeffnen({ typ: "detail", id: wert, zurueckText: this._ansicht === "klingel" ? "Klingel" : "Protokoll" }); break;
       case "serie": this._oeffnen({ ...s, bild: Number(wert) }); break;
       case "nachricht-an":
@@ -1226,6 +1303,7 @@ class PortierPanel extends HTMLElement {
       case "eintrag-loeschen":
         if (!confirm("Eintrag und Foto löschen?")) return;
         await this._ws({ type: "portier/ereignis/loeschen", ereignis_id: wert });
+        this._einzeln = [];
         this._oeffnen(null); break;
       case "schloss-verriegeln":
         await this._ws({ type: "portier/schloss", befehl: "verriegeln" });

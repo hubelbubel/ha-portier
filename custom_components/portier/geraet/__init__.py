@@ -159,6 +159,7 @@ class Ereignis:
     dauer: int | None = None  # bei art „tuer“: Sekunden, die die Tür offen stand
     grund: str | None = None  # bei „einbruch“: verriegelt, scharf oder leer (niemand zu Hause)
     ort: str | None = None  # bei art „anlage“: Name des Bewegungsmelders
+    testbetrieb: bool = False  # die Alarmanlage lief dabei nur zur Probe
     # Sekunden je Foto, gemessen am Öffnen (−10 = davor); leer bei gewöhnlichen Serien
     foto_zeiten: list[int] = field(default_factory=list)
 
@@ -494,7 +495,12 @@ class Verzeichnis:
         return None
 
     def tuer_geoeffnet(
-        self, zeit: datetime, verriegelt: bool, leer: bool = False, scharf: bool = False
+        self,
+        zeit: datetime,
+        verriegelt: bool,
+        leer: bool = False,
+        scharf: bool = False,
+        test: bool = False,
     ) -> Ereignis:
         """Türkontakt meldet offen: einordnen und ins Protokoll.
 
@@ -502,7 +508,8 @@ class Verzeichnis:
         verriegelt, kann das nicht sein: Dann ist es ein Einbruch (oder ein Schlüssel, den
         der Nutzer an dieser Tür nicht verwendet). Ebenso, wenn die Alarmanlage scharf ist oder
         niemand zu Hause ist (`leer`) und auch in der letzten halben Stunde niemand
-        hereingekommen ist.
+        hereingekommen ist. Läuft die Anlage nur zur Probe (`test`), geht der Alarm wegen leerem
+        Haus vor, denn der ist echt.
         """
         vorher = self.zugang_vor(zeit)
         if vorher is not None:
@@ -510,16 +517,24 @@ class Verzeichnis:
         grund = None
         if verriegelt:
             grund = GRUND_VERRIEGELT
-        elif scharf:
+        elif scharf and not test:
             grund = GRUND_SCHARF
         elif leer and self.zugang_vor(zeit, LEER_FENSTER) is None:
             grund = GRUND_LEER
+        elif scharf:
+            grund = GRUND_SCHARF
         eintrag = self.ereignis(TUER, zeit, bewertung=TUER_EINBRUCH if grund else TUER_OHNE)
         eintrag.grund = grund
+        eintrag.testbetrieb = test and grund == GRUND_SCHARF
         return eintrag
 
     def tuer_nachpruefen(
-        self, eintrag: Ereignis, bis: datetime, leer: bool = False, scharf: bool = False
+        self,
+        eintrag: Ereignis,
+        bis: datetime,
+        leer: bool = False,
+        scharf: bool = False,
+        test: bool = False,
     ) -> bool:
         """Kam der Zugang erst kurz nach dem Öffnen an (Schloss meldet verzögert)? Dann ist
         die Öffnung doch in Ordnung. Ist inzwischen jemand als zu Hause gemeldet, entfällt der
@@ -529,13 +544,18 @@ class Verzeichnis:
             return False
         vorher = self.zugang_vor(bis)
         if vorher is None:
+            if eintrag.grund == GRUND_LEER and not leer and scharf and test:
+                eintrag.grund, eintrag.testbetrieb = GRUND_SCHARF, True
+                return True
             if (eintrag.grund == GRUND_LEER and not leer) or (
                 eintrag.grund == GRUND_SCHARF and not scharf
             ):
                 eintrag.bewertung, eintrag.grund = TUER_OHNE, None
+                eintrag.testbetrieb = False
                 return True
             return False
         eintrag.bewertung, eintrag.grund = TUER_OK, None
+        eintrag.testbetrieb = False
         eintrag.bezug = vorher.id
         return True
 

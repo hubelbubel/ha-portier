@@ -373,6 +373,7 @@ async def ws_anlage_auswahl(
     {
         probatio.Required("type"): "portier/anlage/einstellungen",
         probatio.Optional("aktiv"): bool,
+        probatio.Optional("testbetrieb"): bool,
         probatio.Optional("melder"): {str: bool},
         probatio.Optional("verzoegerung"): probatio.All(
             int, probatio.Range(min=0, max=a.VERZOEGERUNG_MAX)

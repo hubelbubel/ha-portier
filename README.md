@@ -218,6 +218,16 @@ In den 3 Minuten nach einem Zugang oder Entriegeln gilt ein Öffnen der Haustür
 
 **Saugroboter:** Bei jedem Melder lässt sich „Pause bei Saugroboter“ einstellen (ab Werk an). Er zählt nicht, solange eine `vacuum`-Entität `cleaning` oder `returning` meldet, und 2 min danach. Bei solchen Meldern wartet Portier 5 s mit der Bewertung, weil sie den Roboter oft vor seiner Statusmeldung sehen. In dieser Zeit ist das Haus innen schwächer überwacht, die Haustür nicht.
 
+**Testbetrieb:** unter Sicherheit einschalten (ab Werk aus, nur bei unscharfer Anlage umschaltbar). Bleibt an, bis du ihn ausschaltest; so lange steht in Portier auf jeder Seite ein Hinweis.
+
+| Im Testbetrieb | Verhalten |
+|---|---|
+| Scharf, unscharf, Melder, Fristen, PIN | wie im Ernstfall |
+| Licht und Ton | bleiben aus; die beiden Testknöpfe gehen weiter |
+| Mitteilungen | beginnen mit „Test:“, zeitkritisch statt als kritische Mitteilung |
+| Haustür bei verriegeltem Schloss oder leerem Haus | echter Alarm, unabhängig von der Alarmanlage |
+| Entität | zeigt dieselben Zustände (auch `triggered`), dazu das Attribut `testbetrieb` für eigene Automationen |
+
 | Licht | Wert |
 |---|---|
 | Lampen | alle in Home Assistant außer Gruppen, technischen Lampen (etwa Anzeige-LEDs) und abgewählten |
@@ -231,7 +241,7 @@ In den 3 Minuten nach einem Zugang oder Entriegeln gilt ein Öffnen der Haustür
 | Lautstärke | 10–100 %, ab Werk 60 %; danach wie vorher |
 | Musik, die gerade lief | läuft nicht von selbst weiter |
 
-Event `event.portier_ereignis` mit Typ `anlage`, `aktion` (`scharf`, `unscharf`, `bewegung`, `alarm`) und `ort` (Name des Melders).
+Event `event.portier_ereignis` mit Typ `anlage`, `aktion` (`scharf`, `unscharf`, `bewegung`, `alarm`), `ort` (Name des Melders) und `testbetrieb`.
 
 ## Briefkasten
 
@@ -303,4 +313,4 @@ Geschwärzt sind IP- und MAC-Adressen, Zugangsdaten, E-Mail-Adressen und Standor
 
 ## Stand
 
-Version 0.11.0.
+Version 0.12.0.

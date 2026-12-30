@@ -416,6 +416,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             aktion=aktion,
             ort=ort,
         )
+        eintrag.testbetrieb = art == g.ANLAGE and self.verzeichnis.anlage.testbetrieb
         self.letztes = eintrag
         self.config_entry.async_create_task(
             self.hass, self._fotos_und_nachricht(eintrag), f"{DOMAIN} {eintrag.id}"
@@ -503,6 +504,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
                 self._schloss_verriegelt(),
                 self._alarm_leer(),
                 self.anlage.tuer_offen(self.verzeichnis.einstellungen.tuer_nachlauf),
+                self.verzeichnis.anlage.testbetrieb,
             )
             self.letztes = eintrag
             self.geaendert()
@@ -531,7 +533,13 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         if self.verzeichnis.finde(eintrag.id) is None:
             return  # gelöscht; die Anlage löst dann über ihre eigene Frist aus
         zeit = datetime.fromisoformat(eintrag.zeit) + timedelta(seconds=nachlauf)
-        self.verzeichnis.tuer_nachpruefen(eintrag, zeit, self._alarm_leer(), self.anlage.ist_scharf)
+        self.verzeichnis.tuer_nachpruefen(
+            eintrag,
+            zeit,
+            self._alarm_leer(),
+            self.anlage.ist_scharf,
+            self.verzeichnis.anlage.testbetrieb,
+        )
         self.anlage.tuer_bewertet(eintrag.bewertung == g.TUER_EINBRUCH)
         if eintrag.bewertung == g.TUER_EINBRUCH and vorher:
             await self._vorher_speichern(eintrag, vorher)
@@ -772,6 +780,21 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
 
     @staticmethod
     def _anlage_text(eintrag: g.Ereignis, uhr: str) -> tuple[str, str]:
+        if eintrag.testbetrieb:
+            return {
+                a.AN_ALARM: (
+                    "Test: Alarm, Bewegung im Haus",
+                    f"{eintrag.ort} · {uhr}. Testbetrieb, Licht und Ton bleiben aus.",
+                ),
+                a.AN_BEWEGUNG: (
+                    "Test: Bewegung im Haus",
+                    f"{eintrag.ort} · {uhr}. Bei einer weiteren Bewegung käme der Alarm.",
+                ),
+                a.AN_SCHARF: (
+                    "Test: Alarmanlage scharf, aber nicht vollständig",
+                    f"{eintrag.ort} · {uhr}",
+                ),
+            }.get(eintrag.aktion or "", ("Test: Alarmanlage", uhr))
         return {
             a.AN_ALARM: ("Alarm: Bewegung im Haus!", f"{eintrag.ort} · {uhr}"),
             a.AN_BEWEGUNG: (
@@ -783,6 +806,11 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         }.get(eintrag.aktion or "", ("Alarmanlage", uhr))
 
     def _tuer_text(self, eintrag: g.Ereignis, uhr: str) -> tuple[str, str]:
+        if eintrag.testbetrieb:
+            return (
+                "Test: Alarm, Haustür ohne Zugang geöffnet",
+                f"{uhr}. Testbetrieb, Licht und Ton bleiben aus.",
+            )
         if eintrag.bewertung == g.TUER_EINBRUCH:
             warum = {
                 g.GRUND_LEER: "Es ist niemand zu Hause",
@@ -861,12 +889,12 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             daten["attachment"] = {"url": bild, "content-type": "jpeg"}
         elif eintrag.art == g.KLINGEL and self.kamera:
             daten["entity_id"] = self.kamera  # Foto kam zu spät: Die App holt das Bild selbst
-        if eintrag.art == g.KLINGEL or hinweis:
+        if eintrag.art == g.KLINGEL or hinweis or eintrag.testbetrieb:
             # iPhone: „zeitkritisch“ kommt auch durch viele Fokus-Einstellungen
             daten["push"] = {"interruption-level": "time-sensitive"}
             daten["ttl"] = 0
             daten["priority"] = "high"
-        if alarm or (eintrag.art == g.KLINGEL and einst.klingel_laut):
+        if (alarm and not eintrag.testbetrieb) or (eintrag.art == g.KLINGEL and einst.klingel_laut):
             # iPhone: kritische Mitteilung (auch im Fokus/stumm), Android: Alarmkanal
             daten["push"] = {"sound": {"name": "default", "critical": 1, "volume": 1.0}}
             daten["ttl"] = 0

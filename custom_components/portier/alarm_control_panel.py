@@ -62,6 +62,7 @@ class PortierAlarmanlage(PortierEntity, AlarmControlPanelEntity):
         self._attr_changed_by = anlage.durch
         self._attr_code_format = CodeFormat.NUMBER if anlage.daten.pin else None
         self._attr_code_arm_required = anlage.daten.pin_scharf
+        self._attr_extra_state_attributes = {"testbetrieb": anlage.daten.testbetrieb}
 
     @callback
     def _handle_coordinator_update(self) -> None:

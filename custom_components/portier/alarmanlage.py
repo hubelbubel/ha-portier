@@ -145,7 +145,9 @@ class Alarmanlage:
     def einstellen(self, aenderungen: dict[str, Any]) -> None:
         """Einstellungen aus dem Panel. `pin`: neue PIN oder None zum Löschen."""
         d = self.daten
-        if self.zustand != a.UNSCHARF and {"aktiv", "pin", "pin_scharf"} & set(aenderungen):
+        if self.zustand != a.UNSCHARF and {"aktiv", "testbetrieb", "pin", "pin_scharf"} & set(
+            aenderungen
+        ):
             raise _fehler("anlage_erst_unscharf")
         if (pin := aenderungen.pop("pin", False)) is not False:
             if pin is not None and not a.PIN_MUSTER.fullmatch(pin):
@@ -386,9 +388,10 @@ class Alarmanlage:
     @callback
     def _ausloesen(self) -> None:
         self._wechseln(a.ALARM, self.daten.dauer, self._alarm_vorbei)
-        if self.daten.licht:
-            self._licht(self.daten.dauer)
-        self._sirene(self.daten.dauer)
+        if not self.daten.testbetrieb:
+            if self.daten.licht:
+                self._licht(self.daten.dauer)
+            self._sirene(self.daten.dauer)
         self.portier.geaendert()
 
     @callback

@@ -179,6 +179,7 @@ function tuerZusatz(e, ereignisse) {
 function tuerBeschreibung(e, ereignisse) {
   const offen = e.dauer != null ? ` · ${dauerText(e.dauer)} offen` : " · steht offen";
   if (e.bewertung === "einbruch") {
+    if (e.testbetrieb) return { titel: "Test: Tür ohne Zugang geöffnet", unter: `Alarmanlage im Testbetrieb${offen}`, ton: "warn" };
     return { titel: "Tür ohne Zugang geöffnet", unter: `${{ leer: "Niemand zu Hause", scharf: "Alarmanlage scharf" }[e.grund] || "Schloss war verriegelt"}, kein Finger${offen}`, ton: "warn" };
   }
   if (e.bewertung === "ohne_zugang") {
@@ -258,6 +259,12 @@ export function beschreibung(e, ereignisse = []) {
 const ANLAGE_WOMIT = { ha: "Über Home Assistant", zugang: "Durch Zugang", schloss: "Durch das Türschloss" };
 
 function anlageBeschreibung(e) {
+  if (!e.testbetrieb) return anlageEintrag(e);
+  const b = anlageEintrag(e);
+  return { ...b, titel: `Test: ${b.titel}`, unter: e.aktion === "alarm" ? `${e.ort || "Bewegungsmelder"} · ohne Licht und Ton` : b.unter };
+}
+
+function anlageEintrag(e) {
   const wer = e.wer || (e.quelle === "ha" ? "Über Home Assistant" : null);
   switch (e.aktion) {
     case "alarm":
@@ -280,7 +287,7 @@ export function restSekunden(bis, jetzt = new Date()) {
 export function anlageZustand(anlage) {
   const melder = Object.keys(anlage.melder || {}).length;
   const wacht = [anlage.haustuer && "Haustür", melder && `${melder} Bewegungsmelder`].filter(Boolean).join(" und ");
-  return {
+  const z = {
     unscharf: { titel: "Unscharf", ton: "aus", unter: "Nichts wird überwacht.", an: false },
     wird_scharf: { titel: "Wird scharf", ton: "warn", unter: "Jetzt hinausgehen. Der Finger am Sensor bricht ab.", an: true },
     scharf: { titel: "Scharf", ton: "ok", unter: anlage.roboter_unterwegs && Object.values(anlage.melder || {}).some(Boolean)
@@ -288,6 +295,8 @@ export function anlageZustand(anlage) {
     prueft: { titel: "Haustür offen", ton: "warn", unter: "Wartet auf Finger, Schloss oder PIN.", an: true },
     alarm: { titel: "Alarm", ton: "fehler", unter: "Unscharf mit Finger oder hier.", an: true },
   }[anlage.zustand] || { titel: "Unbekannt", ton: "fehler", unter: "", an: false };
+  if (anlage.testbetrieb && anlage.zustand === "alarm") return { ...z, titel: "Testalarm", ton: "warn", unter: "Licht und Ton bleiben aus. Unscharf mit Finger oder hier." };
+  return z;
 }
 
 // Einträge einer Auswahl nach Bereich gruppieren (kommen schon sortiert)

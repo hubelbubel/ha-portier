@@ -48,6 +48,7 @@ class PortierEreignis(PortierEntity, EventEntity):
                 "bewertung": eintrag.bewertung,
                 "grund": eintrag.grund,
                 "ort": eintrag.ort,
+                "testbetrieb": eintrag.testbetrieb,
             },
         )
         self.async_write_ha_state()

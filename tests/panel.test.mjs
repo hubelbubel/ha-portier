@@ -207,6 +207,10 @@ test("Alarmanlage: Einträge im Protokoll und Zustand der Karte", () => {
   assert.match(anlageZustand({ ...a, roboter_unterwegs: true }).unter, /Saugroboter/);
   assert.equal(anlageZustand({ zustand: "unscharf" }).an, false);
   assert.equal(anlageZustand({ zustand: "alarm" }).ton, "fehler");
+  assert.equal(anlageZustand({ zustand: "alarm", testbetrieb: true }).titel, "Testalarm");
+  assert.equal(e("alarm", { ort: "Flur", testbetrieb: true }).unter, "Flur · ohne Licht und Ton");
+  assert.equal(e("scharf", { quelle: "ha", testbetrieb: true }).titel, "Test: Alarmanlage scharf");
+  assert.match(beschreibung({ ...tuer, testbetrieb: true }).titel, /^Test: /);
 });
 
 test("Restzeit und Gruppen nach Bereich", () => {

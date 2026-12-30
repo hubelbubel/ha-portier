@@ -44,6 +44,7 @@ class AnlageDaten:
     """Einstellungen der Alarmanlage und ob sie scharf ist. Wird gespeichert."""
 
     aktiv: bool = False  # die ganze Funktion
+    testbetrieb: bool = False  # meldet nur, ohne Licht und Ton
     scharf: bool = False  # übersteht einen Neustart von Home Assistant
     # Melder im Haus -> setzt er aus, solange ein Saugroboter fährt?
     melder: dict[str, bool] = field(default_factory=dict)

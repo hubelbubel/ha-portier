@@ -294,6 +294,75 @@ async def test_saugroboter_pausiert_nur_markierte_melder(
     assert p.anlage.zustand == a.ALARM
 
 
+# --- Testbetrieb ----------------------------------------------------------------------
+
+
+async def test_testbetrieb_meldet_nur(
+    hass: HomeAssistant, p: PortierCoordinator, uhr: Uhr, nachrichten: list[ServiceCall]
+) -> None:
+    lampen = async_mock_service(hass, "light", "turn_on")
+    ton = async_mock_service(hass, "media_player", "play_media")
+    hass.states.async_set("light.decke", "off", {"supported_color_modes": ["onoff"]})
+    hass.states.async_set("media_player.bad", "idle", {"supported_features": 512})
+    p.anlage.einstellen({"testbetrieb": True, "licht": True, "lautsprecher": ["media_player.bad"]})
+    await schalten(hass, "alarm_arm_away")
+    assert hass.states.get(ENTITAET).attributes["testbetrieb"] is True
+    with fehler("anlage_erst_unscharf"):
+        p.anlage.einstellen({"testbetrieb": False})
+    await bewegung(hass, FLUR)
+    assert nachrichten[-1].data["title"] == "Test: Bewegung im Haus"
+    await uhr(30)
+    await bewegung(hass, KUECHE)
+    assert p.anlage.zustand == a.ALARM
+    assert nachrichten[-1].data["title"] == "Test: Alarm, Bewegung im Haus"
+    # Kommt an, aber nicht als kritische Mitteilung bei stummem Handy
+    assert nachrichten[-1].data["data"]["push"] == {"interruption-level": "time-sensitive"}
+    assert "channel" not in nachrichten[-1].data["data"]
+    assert hass.states.get("event.portier_ereignis").attributes["testbetrieb"] is True
+    await uhr(4)
+    assert not lampen and not ton and not p.anlage.lampen.laeuft and not p.anlage.ton.laeuft
+    await schalten(hass, "alarm_disarm")
+    p.anlage.einstellen({"testbetrieb": False})
+    await schalten(hass, "alarm_arm_away")
+    assert not p.verzeichnis.ereignisse[0].testbetrieb
+
+
+async def test_testbetrieb_an_der_haustuer(
+    hass: HomeAssistant, p: PortierCoordinator, nachrichten: list[ServiceCall]
+) -> None:
+    p.anlage.einstellen({"testbetrieb": True})
+    await schalten(hass, "alarm_arm_away")
+    await setzen(hass, KONTAKT, "on")
+    await hass.async_block_till_done()
+    assert p.anlage.zustand == a.ALARM
+    assert nachrichten[-1].data["title"] == "Test: Alarm, Haustür ohne Zugang geöffnet"
+    assert "sound" not in nachrichten[-1].data["data"]["push"]
+
+
+async def test_echter_tueralarm_bleibt_im_testbetrieb_laut(
+    hass: HomeAssistant, p: PortierCoordinator, nachrichten: list[ServiceCall]
+) -> None:
+    p.anlage.einstellen({"testbetrieb": True})
+    await setzen(hass, SCHLOSS, "locked")
+    await schalten(hass, "alarm_arm_away")
+    await setzen(hass, KONTAKT, "on")
+    await hass.async_block_till_done()
+    assert nachrichten[-1].data["title"] == "Haustür geöffnet – ohne Zugang!"
+    assert nachrichten[-1].data["data"]["push"]["sound"]["critical"] == 1
+
+
+def test_leeres_haus_geht_vor_testbetrieb() -> None:
+    v, t = g.Verzeichnis(), dt_util.now()
+    e = v.tuer_geoeffnet(t, False, leer=True, scharf=True, test=True)
+    assert (e.grund, e.testbetrieb) == (g.GRUND_LEER, False)
+    # Inzwischen ist jemand zu Hause: übrig bleibt der Test
+    assert v.tuer_nachpruefen(e, t, leer=False, scharf=True, test=True)
+    assert (e.bewertung, e.grund, e.testbetrieb) == (g.TUER_EINBRUCH, g.GRUND_SCHARF, True)
+    # Unscharf geschaltet: kein Alarm mehr
+    assert v.tuer_nachpruefen(e, t)
+    assert (e.bewertung, e.testbetrieb) == (g.TUER_OHNE, False)
+
+
 # --- Haustür --------------------------------------------------------------------------
 
 

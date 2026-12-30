@@ -252,6 +252,10 @@ label.feld input{display:block;width:100%;margin-top:6px;height:52px;border-radi
 .anlage p{margin:8px 0 0;font-size:13px;line-height:1.4;color:var(--ds-text-2)}
 .anlage p.warn{color:var(--ds-warn)}
 .anlage .knopf{width:auto;flex:none;padding:0 18px}
+.testbanner{display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;margin:0 0 14px;padding:12px 16px;border:1px solid var(--ds-warn);border-radius:var(--ds-radius-m);background:var(--ds-surface);color:var(--ds-text);font:inherit;font-size:13px;line-height:1.4;text-align:left}
+.testbanner b{display:block;color:var(--ds-warn);font-weight:600}
+.testbanner svg{flex:none;color:var(--ds-warn)}
+button.testbanner{cursor:pointer}
 .anlage.alarm{outline:2px solid var(--ds-error);outline-offset:-2px}
 .wahl-zeile{padding:10px 0;border-bottom:1px solid var(--ds-line)}.wahl-zeile:last-child{border-bottom:0}
 .wahl-zeile label{min-height:40px;display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:15px}
@@ -574,7 +578,7 @@ class PortierPanel extends HTMLElement {
       `<button data-aktion="ansicht" data-wert="${id}" class="${this._ansicht === id ? "an" : ""}" aria-label="${name}"${this._ansicht === id ? ' aria-current="page"' : ""}>${icon(ic)}<span>${name}</span></button>`).join("");
     const inhalt = this.shadowRoot.querySelector(".inhalt");
     const ansichten = { personen: () => this._personen(), sicherheit: () => this._sicherheit(), klingel: () => this._klingel() };
-    inhalt.innerHTML = (ansichten[this._ansicht] || (() => this._protokoll()))();
+    inhalt.innerHTML = this._testBanner() + (ansichten[this._ansicht] || (() => this._protokoll()))();
     this._schichtZeichnen();
     this._bilderLaden();
     this._live.zeichnen();
@@ -693,12 +697,22 @@ class PortierPanel extends HTMLElement {
       </div></section>`;
   }
 
+  // Auf jeder Seite sichtbar, damit der Testbetrieb nicht vergessen wird
+  _testBanner() {
+    const a = this._stand.anlage;
+    if (!a?.aktiv || !a.testbetrieb) return "";
+    const inhalt = `${icon("schild", 20)}<span><b>Alarmanlage im Testbetrieb</b>Bei einem Alarm kommen nur Mitteilungen, Licht und Ton bleiben aus.</span>`;
+    return this._admin && this._ansicht !== "sicherheit"
+      ? `<button class="testbanner" data-aktion="ansicht" data-wert="sicherheit">${inhalt}</button>`
+      : `<div class="testbanner" role="status">${inhalt}</div>`;
+  }
+
   // Alarmanlage: Zustand und der eine Knopf, ganz oben im Protokoll
   _anlageKarte() {
     const a = this._stand.anlage;
     if (!a?.aktiv) return "";
     const z = anlageZustand(a);
-    return `<section class="karte anlage ${a.zustand === "alarm" ? "alarm" : ""}" aria-label="Alarmanlage" ${a.zustand === "alarm" ? 'role="alert"' : ""}>
+    return `<section class="karte anlage ${a.zustand === "alarm" && !a.testbetrieb ? "alarm" : ""}" aria-label="Alarmanlage" ${a.zustand === "alarm" ? 'role="alert"' : ""}>
       <div class="reihe"><div><div class="name">Alarmanlage</div><div class="zustand ${z.ton}"><span class="punkt-z"></span>${z.titel}
         ${a.zustand === "wird_scharf" ? `<span class="mono" data-bis="${a.bis}"></span>` : ""}</div></div>
         <button class="knopf ${z.an ? "" : "haupt"}" data-aktion="anlage-schalten" data-wert="${z.an ? "unscharf" : "scharf"}">${icon("schild", 18)}${z.an ? "Unscharf" : "Scharf schalten"}</button></div>
@@ -843,6 +857,7 @@ class PortierPanel extends HTMLElement {
     if (!a || (!a.aktiv && !this._admin)) return "";
     return `<section class="karte zeilen" style="margin-top:10px" aria-label="Alarmanlage">
       ${this._schalterZeile("anlage-aktiv", "Alarmanlage", "Bewegung im Haus oder die Haustür lösen aus, wenn du sie scharf schaltest. Mit Licht und auf Wunsch mit Ton.", a.aktiv)}
+      ${a.aktiv ? this._schalterZeile("testbetrieb", "Testbetrieb", "Scharf schalten und auslösen wie im Ernstfall, aber nur mit Mitteilungen. Licht und Ton bleiben aus. Umschalten geht nur unscharf.", a.testbetrieb, "anlage") : ""}
       ${this._admin ? this._zeileKnopf("anlage-einrichten", "", "Einrichten und testen", "Bewegungsmelder, PIN, Licht und Ton") : ""}</section>`;
   }
 

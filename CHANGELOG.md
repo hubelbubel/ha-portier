@@ -1,5 +1,11 @@
 # Änderungen
 
+## 0.12.0 – 30.12.2026
+
+- Neu: Testbetrieb für die Alarmanlage, unter Sicherheit. Du schaltest scharf und löst aus wie im Ernstfall, es kommen aber nur Mitteilungen, die mit „Test:“ beginnen. Lampen und Lautsprecher bleiben aus.
+- Solange der Testbetrieb an ist, steht in Portier auf jeder Seite ein Hinweis. Auch die Einträge im Protokoll sind als Test gekennzeichnet.
+- Der Alarm an der Haustür bei verriegeltem Schloss oder leerem Haus bleibt im Testbetrieb echt.
+
 ## 0.11.0 – 27.12.2026
 
 - Protokoll und Klingel laden nur noch die letzten 3 Tage mit Einträgen und ihre Fotos. „Ältere Einträge laden“ am Ende der Liste holt jeweils 7 weitere Tage.

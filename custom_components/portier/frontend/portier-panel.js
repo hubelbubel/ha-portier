@@ -2,7 +2,7 @@
 // Ohne Build-Schritt: ein Web Component, Daten über die Websocket-Befehle `portier/*`.
 
 import {
-  FINGER_NAMEN, HAND, anlageZustand, anwesenheitText, bandProzent, beschreibung, datumKurz, dauerText, direktlink, fotoZeit, geoeffnetNach, geradeGeklingelt, geraeteName,
+  FINGER_NAMEN, HAND, anlageZustand, anlernWahl, anwesenheitText, bandProzent, beschreibung, datumKurz, dauerText, direktlink, fotoZeit, geoeffnetNach, geradeGeklingelt, geraeteName,
   grossAnfang, gruppieren, initialen, liveKameras, nachBereich, oeffnet, restSekunden, schlossZustand, tagesZahlen, tuerNach, tuerZustand, uhrzeit,
   vereinen, zahlenText, zusammenfassen,
 } from "./logik.js";
@@ -30,6 +30,7 @@ const ICON = {
   tonAus: '<path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M16 9.5l5 5M21 9.5l-5 5"/>',
   muell: '<path d="M4 7h16M10 7V4.5h4V7M6.5 7l1 13h9l1-13"/>',
   sanduhr: '<path d="M7 3.5h10M7 20.5h10M8 3.5c0 5 8 5 8 8.5s-8 3.5-8 8.5M16 3.5c0 5-8 5-8 8.5"/>',
+  finger: '<path d="M6 17.5c.7-1.6 1-3.3 1-5.5a5 5 0 0 1 10 0c0 2.6-.3 4.8-.9 7"/><path d="M12 11.5c0 3.4-.6 6.2-1.8 8.5M3.8 14c.2-.7.2-1.3.2-2a8 8 0 0 1 13-6.2M19.6 9.5c.3.8.4 1.6.4 2.5 0 1.5-.1 2.8-.3 4"/>',
   haken: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   klingel: '<path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
   verriegelt: '<rect x="5" y="10.5" width="14" height="10" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/><path d="M12 14.5v2"/>',
@@ -796,7 +797,8 @@ class PortierPanel extends HTMLElement {
     } else if (s.personen.length) {
       html += `<div class="hand-legende"><span>linke Hand</span><span>rechte Hand</span></div>`;
     }
-    if (this._admin) html += `<button class="knopf haupt" style="margin-top:18px" data-aktion="neue-person">${icon("plus", 18)}Person hinzufügen</button>`;
+    if (this._admin) html += `<button class="knopf haupt" style="margin-top:18px" data-aktion="neue-person">${icon("plus", 18)}Person hinzufügen</button>
+      <button class="knopf" style="margin-top:10px" data-aktion="finger-anlernen">${icon("finger", 18)}Finger anlernen</button>`;
     return html;
   }
 
@@ -1072,6 +1074,7 @@ class PortierPanel extends HTMLElement {
     if (s.typ === "detail") html = this._detail(s);
     else if (s.typ === "person") html = this._person(s);
     else if (s.typ === "person-bearbeiten") html = this._personBearbeiten(s);
+    else if (s.typ === "finger-anlernen") html = this._fingerAnlernen(s);
     else if (s.typ === "anlernen") html = this._anlernen(s);
     else if (s.typ === "zuordnen") html = this._zuordnen(s);
     else if (s.typ === "anlage") html = this._anlageEinrichten();
@@ -1141,19 +1144,38 @@ class PortierPanel extends HTMLElement {
         ${angelernt ? `<button class="knopf" data-aktion="finger-loesen" data-wert="${p.finger[auswahl]}">Nur Zuordnung lösen</button>
           <p class="leise" style="font-size:12px;margin:6px 2px 12px;line-height:1.4">Der Finger bleibt im Sensor und öffnet weiter. Er steht danach unter Personen als „ohne Namen“ und lässt sich jemand anderem zuordnen.</p>
           <button class="knopf gefahr" data-aktion="finger-entfernen" data-wert="${p.finger[auswahl]}">Aus dem Sensor löschen</button>`
-          : `<button class="knopf haupt" data-aktion="anlernen" ${this._stand.demo ? "disabled" : ""}>${icon("plus", 18)}Jetzt anlernen</button>${this._stand.demo ? '<p class="leise" style="font-size:12px;margin:8px 0 0">In der Demo ohne ESP nicht möglich.</p>' : ""}`}</section>`;
+          : this._anlernKnopf("Jetzt anlernen", true)}</section>`;
     }
     return html + "</div>";
   }
 
   _personBearbeiten(s) {
     const p = s.id ? this._stand.personen.find((x) => x.id === s.id) : null;
-    return `<div class="kopf">${this._zurueckKnopf(p ? esc(p.name) : "Personen")}</div><div class="inhalt">
+    return `<div class="kopf">${this._zurueckKnopf(p ? esc(p.name) : s.zurueck ? "Finger anlernen" : "Personen")}</div><div class="inhalt">
       <h1 class="titel">${p ? "Person bearbeiten" : "Neue Person"}</h1>
       <form data-form="person"><label class="feld">Name<input name="name" required maxlength="40" autocomplete="off" value="${esc(p?.name || "")}"></label>
       <label class="feld">Gültig bis (für Gäste, optional)<input name="gueltig_bis" type="date" value="${esc(p?.gueltig_bis || "")}"></label>
-      <button class="knopf haupt" style="margin-top:24px" type="submit">Speichern</button></form>
+      <button class="knopf haupt" style="margin-top:24px" type="submit">${s.zurueck?.typ === "finger-anlernen" ? "Speichern und Finger wählen" : "Speichern"}</button></form>
       ${p ? `<button class="knopf gefahr" style="margin-top:10px" data-aktion="person-loeschen" data-wert="${p.id}">Person und ihre Finger löschen</button>` : ""}</div>`;
+  }
+
+  _anlernKnopf(text, bereit) {
+    const { demo } = this._stand;
+    return `<button class="knopf haupt" data-aktion="anlernen" ${bereit && !demo ? "" : "disabled"}>${icon("finger", 18)}${esc(text)}</button>${demo ? '<p class="leise" style="font-size:12px;margin:8px 0 0">In der Demo ohne ESP nicht möglich.</p>' : ""}`;
+  }
+
+  // Aus der Liste der Personen: erst die Person, dann der Finger
+  _fingerAnlernen(s) {
+    const { personen } = this._stand;
+    const { person: p, bereit, knopf, hinweis } = anlernWahl(personen, s.person, s.finger);
+    return `<div class="kopf">${this._zurueckKnopf("Personen")}</div><div class="inhalt">
+      <h1 class="titel">Finger anlernen</h1><p class="unter">${personen.length ? "Wem gehört der Finger?" : "Lege zuerst an, wem der Finger gehört."}</p>
+      <div class="chips">${personen.map((x) => `<button class="chip ${x === p ? "an" : ""}" aria-pressed="${x === p}" data-aktion="anlernen-person" data-wert="${x.id}">${esc(x.name)}</button>`).join("")}
+        <button class="chip" data-aktion="anlernen-neue-person">${icon("plus", 16)}Neue Person</button></div>
+      ${p ? `<section class="karte abschnitt" style="margin-top:14px"><h3>Welcher Finger?</h3><p class="leise" style="margin:4px 0 0;font-size:13px">Tippe auf den Finger. Goldene sind schon angelernt.</p>
+        ${hand(p.finger, { auswahl: s.finger, waehlbar: true })}<div class="hand-legende"><span>linke Hand</span><span>rechte Hand</span></div></section>
+      ${hinweis ? `<p class="hinweis" role="status" style="margin-top:14px">${esc(hinweis)}</p>` : ""}
+      <div style="margin-top:18px">${this._anlernKnopf(knopf, bereit)}</div>` : ""}</div>`;
   }
 
   _anlernen(s) {
@@ -1285,6 +1307,9 @@ class PortierPanel extends HTMLElement {
       }
       case "person": this._oeffnen({ typ: "person", id: wert }); break;
       case "neue-person": this._oeffnen({ typ: "person-bearbeiten", id: null }); break;
+      case "finger-anlernen": this._oeffnen({ typ: "finger-anlernen", person: null, finger: null }); break;
+      case "anlernen-person": this._oeffnen({ ...s, person: wert, finger: null }); break;
+      case "anlernen-neue-person": this._oeffnen({ typ: "person-bearbeiten", id: null, zurueck: s }); break;
       case "bearbeiten": this._oeffnen({ typ: "person-bearbeiten", id: wert, zurueck: { typ: "person", id: wert } }); break;
       case "zuordnen": this._oeffnen({ typ: "zuordnen", id: Number(wert), person: this._stand.personen[0]?.id, finger: null }); break;
       case "zuordnen-person": this._oeffnen({ ...s, person: wert, finger: null }); break;
@@ -1305,16 +1330,19 @@ class PortierPanel extends HTMLElement {
         if (!confirm("Person löschen? Ihre Finger werden auch aus dem Sensor gelöscht. Sollen sie weiter öffnen, vorher die Zuordnung der Finger lösen.")) return;
         await this._ws({ type: "portier/person/loeschen", person_id: wert });
         this._oeffnen(null); break;
-      case "anlernen":
-        await this._ws({ type: "portier/anlernen/start", person_id: s.id, finger: s.finger });
-        this._oeffnen({ typ: "anlernen", person: s.id, finger: s.finger, zurueck: { typ: "person", id: s.id } }); break;
+      case "anlernen": {
+        const person = s.typ === "finger-anlernen" ? s.person : s.id;
+        await this._ws({ type: "portier/anlernen/start", person_id: person, finger: s.finger });
+        this._oeffnen({ typ: "anlernen", person, finger: s.finger, zurueck: s }); break;
+      }
       case "anlernen-nochmal":
         await this._ws({ type: "portier/anlernen/abbrechen" });
         await this._ws({ type: "portier/anlernen/start", person_id: s.person, finger: s.finger }); break;
       case "anlernen-abbrechen":
       case "anlernen-fertig":
         await this._ws({ type: "portier/anlernen/abbrechen" }).catch(() => {});
-        this._oeffnen(s.zurueck); break;
+        // Fertig: zur Person mit dem neuen Finger. Abgebrochen: zurück zur Auswahl
+        this._oeffnen(aktion === "anlernen-fertig" ? { typ: "person", id: s.person } : s.zurueck); break;
       case "eintrag-loeschen":
         if (!confirm("Eintrag und Foto löschen?")) return;
         await this._ws({ type: "portier/ereignis/loeschen", ereignis_id: wert });
@@ -1415,6 +1443,11 @@ class PortierPanel extends HTMLElement {
       return;
     }
     const r = await this._ws({ type: "portier/person/speichern", ...(s.id ? { person_id: s.id } : {}), name: daten.get("name"), gueltig_bis: daten.get("gueltig_bis") || null });
+    if (s.zurueck?.typ === "finger-anlernen") {
+      await this._laden(); // die neue Person steht sonst noch nicht zur Wahl
+      this._oeffnen({ ...s.zurueck, person: r.person_id, finger: null });
+      return;
+    }
     this._schicht = null;
     this._oeffnen({ typ: "person", id: r.person_id, finger: null });
   }

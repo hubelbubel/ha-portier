@@ -1,5 +1,11 @@
 # Änderungen
 
+## 0.13.0 – 30.12.2026
+
+- Neu unter Personen: „Finger anlernen“. Du wählst eine Person oder legst eine neue an, tippst auf den Finger und startest das Anlernen. Der Weg über die Seite einer Person bleibt.
+- Schon angelernte Finger sind golden und lassen sich nicht aus Versehen ein zweites Mal anlernen.
+- Wer das Anlernen von dort aus abbricht, kommt zurück zur Auswahl, Person und Finger bleiben gewählt.
+
 ## 0.12.0 – 30.12.2026
 
 - Neu: Testbetrieb für die Alarmanlage, unter Sicherheit. Du schaltest scharf und löst aus wie im Ernstfall, es kommen aber nur Mitteilungen, die mit „Test:“ beginnen. Lampen und Lautsprecher bleiben aus.

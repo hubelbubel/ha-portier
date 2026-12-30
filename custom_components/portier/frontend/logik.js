@@ -390,3 +390,14 @@ export function direktlink(suche, ereignisse = [], jetzt = new Date()) {
   if (!ansicht) ansicht = art === "klingel" ? "klingel" : "protokoll";
   return { ansicht, ereignis: id };
 }
+
+/** Seite „Finger anlernen“: gewählte Person und was der Knopf gerade sagt. */
+export function anlernWahl(personen, personId, finger) {
+  const person = personen.find((p) => p.id === personId) || null;
+  if (!person || !finger) return { person, bereit: false, knopf: "Finger wählen", hinweis: "" };
+  const name = grossAnfang(FINGER_NAMEN[finger]);
+  if (finger in person.finger) {
+    return { person, bereit: false, knopf: "Schon angelernt", hinweis: `${name} ist bei ${person.name} schon angelernt. Zum Neuanlernen erst unter Personen aus dem Sensor löschen.` };
+  }
+  return { person, bereit: true, knopf: `${name} anlernen`, hinweis: "" };
+}

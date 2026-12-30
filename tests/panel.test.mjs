@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  anlageZustand, bandProzent, beschreibung, direktlink, geradeGeklingelt, geraeteName, gruppieren, liveKameras, nachBereich, restSekunden, sprechHindernis, tagName, tagesZahlen, tuerZustand, vereinen, zahlenText, zusammenfassen,
+  anlageZustand, anlernWahl, bandProzent, beschreibung, direktlink, geradeGeklingelt, geraeteName, gruppieren, liveKameras, nachBereich, restSekunden, sprechHindernis, tagName, tagesZahlen, tuerZustand, vereinen, zahlenText, zusammenfassen,
 } from "../custom_components/portier/frontend/logik.js";
 
 const jetzt = new Date(2026, 11, 15, 9, 0);
@@ -225,4 +225,17 @@ test("Listen vereinen: ohne Doppelte, neueste zuerst, die erste Fassung gilt", (
   const alle = vereinen([neu, ereignisse[4]], [ereignisse[0], ereignisse[1], ereignisse[6]]);
   assert.deepEqual(alle.map((e) => e.id), ["a", "k", "u1", "g"]);
   assert.equal(alle[1].person, "neu");
+});
+
+test("Finger anlernen: erst Person, dann Finger, angelernte nicht doppelt", () => {
+  const personen = [{ id: "a", name: "Alex", finger: { rechts_daumen: 1 } }, { id: "s", name: "Sam", finger: {} }];
+  assert.deepEqual(anlernWahl(personen, null, null), { person: null, bereit: false, knopf: "Finger wählen", hinweis: "" });
+  assert.equal(anlernWahl(personen, "weg", "links_zeige").bereit, false);
+  assert.equal(anlernWahl(personen, "a", null).knopf, "Finger wählen");
+  const belegt = anlernWahl(personen, "a", "rechts_daumen");
+  assert.equal(belegt.bereit, false);
+  assert.match(belegt.hinweis, /^Daumen rechts ist bei Alex schon angelernt/);
+  const frei = anlernWahl(personen, "s", "rechts_daumen");
+  assert.equal(frei.bereit, true);
+  assert.equal(frei.knopf, "Daumen rechts anlernen");
 });

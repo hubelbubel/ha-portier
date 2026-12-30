@@ -19,7 +19,7 @@ Portier arbeitet mit einem selbstgebauten Fingerabdruck-Öffner: ESP32 mit Grow-
 | Wer öffnen darf | Alle HA-Benutzer (Standard) oder nur ausgewählte, siehe [Öffnen dürfen](#öffnen-dürfen) |
 | Öffnen | Knopf „Gedrückt halten“ (1,2 s) im Panel, damit nichts versehentlich aufgeht |
 | Personen | Namen zu den Finger-IDs des Sensors, Hand-Diagramm je Person, Gäste mit Ablaufdatum |
-| Anlernen | Finger auf der Hand antippen, auflegen, Fortschritt live im Panel; Portier sucht die freie ID selbst |
+| Anlernen | Unter Personen „Finger anlernen“: Person wählen oder neu anlegen, Finger auf der Hand antippen, auflegen, Fortschritt live im Panel; Portier sucht die freie ID selbst |
 | Sicherheit | Fingerabdruck an/aus, Fehlversuche bis zur Sperre, Sperre aufheben, Zustand des Sensors |
 | Fotos | Beim Klingeln immer, bei Zugang und unbekanntem Finger wählbar; nur lokal, nach 7–90 Tagen automatisch gelöscht |
 | Türkontakt | Optional: jedes Öffnen der Tür im Protokoll mit Dauer, geprüft gegen Finger, Summer und Schloss; Alarm, wenn die Tür bei verriegeltem Schloss ohne Zugang aufgeht |
@@ -313,4 +313,4 @@ Geschwärzt sind IP- und MAC-Adressen, Zugangsdaten, E-Mail-Adressen und Standor
 
 ## Stand
 
-Version 0.12.0.
+Version 0.13.0.

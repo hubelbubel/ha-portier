@@ -2,7 +2,7 @@
 // Ohne Build-Schritt: ein Web Component, Daten über die Websocket-Befehle `portier/*`.
 
 import {
-  FINGER_NAMEN, HAND, anlageZustand, anlernWahl, anwesenheitText, bandProzent, beschreibung, datumKurz, dauerText, direktlink, fotoZeit, geoeffnetNach, geradeGeklingelt, geraeteName,
+  FINGER_NAMEN, HAND, anlageBanner, anlageZustand, anlernWahl, anwesenheitText, bandProzent, beschreibung, datumKurz, dauerText, direktlink, fotoZeit, geoeffnetNach, geradeGeklingelt, geraeteName,
   grossAnfang, gruppieren, initialen, liveKameras, nachBereich, oeffnet, restSekunden, schlossZustand, tagesZahlen, tuerNach, tuerZustand, uhrzeit,
   vereinen, zahlenText, zusammenfassen,
 } from "./logik.js";
@@ -253,10 +253,14 @@ label.feld input{display:block;width:100%;margin-top:6px;height:52px;border-radi
 .anlage p{margin:8px 0 0;font-size:13px;line-height:1.4;color:var(--ds-text-2)}
 .anlage p.warn{color:var(--ds-warn)}
 .anlage .knopf{width:auto;flex:none;padding:0 18px}
-.testbanner{display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;margin:0 0 14px;padding:12px 16px;border:1px solid var(--ds-warn);border-radius:var(--ds-radius-m);background:var(--ds-surface);color:var(--ds-text);font:inherit;font-size:13px;line-height:1.4;text-align:left}
-.testbanner b{display:block;color:var(--ds-warn);font-weight:600}
-.testbanner svg{flex:none;color:var(--ds-warn)}
-button.testbanner{cursor:pointer}
+.banner{display:flex;align-items:center;gap:12px;width:100%;box-sizing:border-box;margin:0 0 14px;padding:12px 16px;border:1px solid transparent;border-radius:var(--ds-radius-m);font:inherit;font-size:13px;line-height:1.4;text-align:left}
+.banner b{display:block;font-weight:600}
+.banner svg{flex:none}
+.banner.scharf{background:var(--ds-gold);color:var(--ds-on-gold)}
+.banner.alarm{background:var(--ds-error);color:var(--ds-bg)}
+.banner.test{border:1px dashed var(--ds-warn);background:var(--ds-surface);color:var(--ds-text)}
+.banner.test b,.banner.test svg{color:var(--ds-warn)}
+button.banner{cursor:pointer}
 .anlage.alarm{outline:2px solid var(--ds-error);outline-offset:-2px}
 .wahl-zeile{padding:10px 0;border-bottom:1px solid var(--ds-line)}.wahl-zeile:last-child{border-bottom:0}
 .wahl-zeile label{min-height:40px;display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:15px}
@@ -579,7 +583,7 @@ class PortierPanel extends HTMLElement {
       `<button data-aktion="ansicht" data-wert="${id}" class="${this._ansicht === id ? "an" : ""}" aria-label="${name}"${this._ansicht === id ? ' aria-current="page"' : ""}>${icon(ic)}<span>${name}</span></button>`).join("");
     const inhalt = this.shadowRoot.querySelector(".inhalt");
     const ansichten = { personen: () => this._personen(), sicherheit: () => this._sicherheit(), klingel: () => this._klingel() };
-    inhalt.innerHTML = this._testBanner() + (ansichten[this._ansicht] || (() => this._protokoll()))();
+    inhalt.innerHTML = this._anlageBanner() + (ansichten[this._ansicht] || (() => this._protokoll()))();
     this._schichtZeichnen();
     this._bilderLaden();
     this._live.zeichnen();
@@ -589,9 +593,9 @@ class PortierPanel extends HTMLElement {
   // Restzeit der Alarmanlage jede Sekunde nachführen, ohne neu zu zeichnen
   _herunterzaehlen() {
     clearTimeout(this._zaehler);
-    const ziel = this.shadowRoot.querySelector("[data-bis]");
-    if (!ziel || !this.isConnected) return;
-    ziel.textContent = `noch ${dauerText(restSekunden(ziel.dataset.bis))}`;
+    const ziele = this.shadowRoot.querySelectorAll("[data-bis]");
+    if (!ziele.length || !this.isConnected) return;
+    for (const ziel of ziele) ziel.textContent = `noch ${dauerText(restSekunden(ziel.dataset.bis))}`;
     this._zaehler = setTimeout(() => this._herunterzaehlen(), 1000);
   }
 
@@ -698,14 +702,15 @@ class PortierPanel extends HTMLElement {
       </div></section>`;
   }
 
-  // Auf jeder Seite sichtbar, damit der Testbetrieb nicht vergessen wird
-  _testBanner() {
+  // Auf jeder Seite sichtbar, solange die Anlage scharf oder im Testbetrieb ist
+  _anlageBanner() {
     const a = this._stand.anlage;
-    if (!a?.aktiv || !a.testbetrieb) return "";
-    const inhalt = `${icon("schild", 20)}<span><b>Alarmanlage im Testbetrieb</b>Bei einem Alarm kommen nur Mitteilungen, Licht und Ton bleiben aus.</span>`;
-    return this._admin && this._ansicht !== "sicherheit"
-      ? `<button class="testbanner" data-aktion="ansicht" data-wert="sicherheit">${inhalt}</button>`
-      : `<div class="testbanner" role="status">${inhalt}</div>`;
+    const b = anlageBanner(a);
+    if (!b) return "";
+    const inhalt = `${icon("schild", 20)}<span><b>${b.titel}${a.zustand === "wird_scharf" ? `, <span class="mono" data-bis="${a.bis}"></span>` : ""}</b>${b.text}</span>`;
+    return this._ansicht !== b.ziel && (b.ziel === "protokoll" || this._admin)
+      ? `<button class="banner ${b.art}" data-aktion="ansicht" data-wert="${b.ziel}">${inhalt}</button>`
+      : `<div class="banner ${b.art}" role="${b.art === "alarm" ? "alert" : "status"}">${inhalt}</div>`;
   }
 
   // Alarmanlage: Zustand und der eine Knopf, ganz oben im Protokoll

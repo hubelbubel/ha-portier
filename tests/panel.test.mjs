@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  anlageZustand, anlernWahl, bandProzent, beschreibung, direktlink, geradeGeklingelt, geraeteName, gruppieren, liveKameras, nachBereich, restSekunden, sprechHindernis, tagName, tagesZahlen, tuerZustand, vereinen, zahlenText, zusammenfassen,
+  anlageBanner, anlageZustand, anlernWahl, bandProzent, beschreibung, direktlink, geradeGeklingelt, geraeteName, gruppieren, liveKameras, nachBereich, restSekunden, sprechHindernis, tagName, tagesZahlen, tuerZustand, vereinen, zahlenText, zusammenfassen,
 } from "../custom_components/portier/frontend/logik.js";
 
 const jetzt = new Date(2026, 11, 15, 9, 0);
@@ -238,4 +238,20 @@ test("Finger anlernen: erst Person, dann Finger, angelernte nicht doppelt", () =
   const frei = anlernWahl(personen, "s", "rechts_daumen");
   assert.equal(frei.bereit, true);
   assert.equal(frei.knopf, "Daumen rechts anlernen");
+});
+
+test("Alarmanlage: Banner, solange sie scharf ist, Testbetrieb und Ernstfall verschieden", () => {
+  const b = (zustand, mehr = {}) => anlageBanner({ aktiv: true, zustand, haustuer: true, melder: {}, ...mehr });
+  assert.equal(anlageBanner(undefined), null);
+  assert.equal(b("scharf", { aktiv: false }), null);
+  assert.equal(b("unscharf"), null);
+  assert.deepEqual(b("scharf"), { art: "scharf", titel: "Alarmanlage scharf", text: "Überwacht: Haustür.", ziel: "protokoll" });
+  assert.equal(b("wird_scharf").art, "scharf");
+  assert.equal(b("prueft").art, "scharf");
+  assert.equal(b("alarm").art, "alarm");
+  assert.equal(b("unscharf", { testbetrieb: true }).ziel, "sicherheit");
+  for (const z of ["wird_scharf", "scharf", "prueft", "alarm"]) {
+    assert.equal(b(z, { testbetrieb: true }).art, "test");
+    assert.match(b(z, { testbetrieb: true }).titel, /^Testbetrieb: /);
+  }
 });

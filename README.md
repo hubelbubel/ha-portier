@@ -218,7 +218,14 @@ In den 3 Minuten nach einem Zugang oder Entriegeln gilt ein Öffnen der Haustür
 
 **Saugroboter:** Bei jedem Melder lässt sich „Pause bei Saugroboter“ einstellen (ab Werk an). Er zählt nicht, solange eine `vacuum`-Entität `cleaning` oder `returning` meldet, und 2 min danach. Bei solchen Meldern wartet Portier 5 s mit der Bewertung, weil sie den Roboter oft vor seiner Statusmeldung sehen. In dieser Zeit ist das Haus innen schwächer überwacht, die Haustür nicht.
 
-**Testbetrieb:** unter Sicherheit einschalten (ab Werk aus, nur bei unscharfer Anlage umschaltbar). Bleibt an, bis du ihn ausschaltest; so lange steht in Portier auf jeder Seite ein Hinweis.
+**Testbetrieb:** unter Sicherheit einschalten (ab Werk aus, nur bei unscharfer Anlage umschaltbar). Bleibt an, bis du ihn ausschaltest.
+
+| Banner oben auf den vier Seiten von Portier | Wann |
+|---|---|
+| Golden, „Alarmanlage scharf“ | scharf, in der Zeit zum Hinausgehen und solange die Haustür geprüft wird |
+| Rot, „Alarm ausgelöst“ | während eines Alarms |
+| Gestrichelter Rahmen, „Testbetrieb“ | solange der Testbetrieb an ist, auch unscharf |
+| Keins | unscharf ohne Testbetrieb |
 
 | Im Testbetrieb | Verhalten |
 |---|---|

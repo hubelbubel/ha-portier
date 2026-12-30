@@ -299,6 +299,22 @@ export function anlageZustand(anlage) {
   return z;
 }
 
+// Hinweis oben auf jeder Seite: im Ernst nur, solange die Anlage nicht unscharf ist, im
+// Testbetrieb immer, damit er nicht vergessen wird. `art`: scharf, alarm oder test.
+export function anlageBanner(anlage) {
+  if (!anlage?.aktiv) return null;
+  const { testbetrieb: test, zustand } = anlage;
+  if (zustand === "unscharf") {
+    return test ? { art: "test", titel: "Alarmanlage im Testbetrieb", text: "Zurzeit unscharf. Bei einem Alarm kommen nur Mitteilungen.", ziel: "sicherheit" } : null;
+  }
+  const z = anlageZustand(anlage);
+  const titel = { wird_scharf: "Alarmanlage wird scharf", scharf: "Alarmanlage scharf", prueft: "Alarmanlage scharf, Haustür offen", alarm: "Alarm ausgelöst" }[zustand] || `Alarmanlage: ${z.titel}`;
+  const text = zustand === "alarm" ? "Unscharf mit Finger oder unter Protokoll." : z.unter;
+  return test
+    ? { art: "test", titel: `Testbetrieb: ${titel}`, text: `${text} Licht und Ton bleiben aus.`, ziel: "protokoll" }
+    : { art: zustand === "alarm" ? "alarm" : "scharf", titel, text, ziel: "protokoll" };
+}
+
 // Einträge einer Auswahl nach Bereich gruppieren (kommen schon sortiert)
 export function nachBereich(eintraege) {
   const gruppen = [];

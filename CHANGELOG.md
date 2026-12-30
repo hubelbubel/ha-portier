@@ -5,11 +5,8 @@
 - Neu unter Personen: „Finger anlernen“. Du wählst eine Person oder legst eine neue an, tippst auf den Finger und startest das Anlernen. Der Weg über die Seite einer Person bleibt.
 - Schon angelernte Finger sind golden und lassen sich nicht aus Versehen ein zweites Mal anlernen.
 - Wer das Anlernen von dort aus abbricht, kommt zurück zur Auswahl, Person und Finger bleiben gewählt.
-
-## 0.12.0 – 30.12.2026
-
 - Neu: Testbetrieb für die Alarmanlage, unter Sicherheit. Du schaltest scharf und löst aus wie im Ernstfall, es kommen aber nur Mitteilungen, die mit „Test:“ beginnen. Lampen und Lautsprecher bleiben aus.
-- Solange der Testbetrieb an ist, steht in Portier auf jeder Seite ein Hinweis. Auch die Einträge im Protokoll sind als Test gekennzeichnet.
+- Neu: Ein Banner oben auf jeder Seite zeigt, wenn die Alarmanlage scharf ist: golden im echten Betrieb, rot bei einem Alarm, mit gestricheltem Rahmen im Testbetrieb. Einträge im Protokoll aus dem Testbetrieb sind als Test gekennzeichnet.
 - Der Alarm an der Haustür bei verriegeltem Schloss oder leerem Haus bleibt im Testbetrieb echt.
 
 ## 0.11.0 – 27.12.2026

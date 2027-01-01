@@ -1,5 +1,12 @@
 # Änderungen
 
+## 0.15.2 – 01.01.2027
+
+- Der ESP horcht beim Verbinden jetzt ohne Pause nach dem Nuki statt nur die halbe Zeit. Das soll die Wartezeit nach dem Finger weiter verkürzen.
+- Der Ring zeigt, was gerade passiert: ruhig blau heißt „Finger erkannt, er darf weg“, blinkend blau heißt „das Nuki arbeitet“.
+- „Nuki Ablauf“ zeigt die Dauer jedes Schritts. Neu am ESP sind „Nuki Meldungen“ und „Nuki Energiesparmodus“.
+- Alles steckt in der ESPHome-Datei, dafür den ESP neu flashen.
+
 ## 0.15.1 – 01.01.2027
 
 - Das Nuki reagiert nach dem Finger schneller. Bisher wartete der ESP auf das Ende des lila Blinkens, bevor er den Befehl schickte. Außerdem verbindet er sich jetzt schon mit dem Schloss, während der Sensor den Finger noch vergleicht.

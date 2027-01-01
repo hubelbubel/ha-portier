@@ -106,8 +106,17 @@ Die Wahl steht am ESP und übersteht Neustarts und Updates. Portier zeigt nur, w
 | Ring am Sensor | Bedeutung |
 |---|---|
 | blau, zweimal | erledigt |
-| blau, dauerhaft blinkend | das Nuki arbeitet. Wie lange es gebraucht hat, steht am ESP unter „Nuki Ablauf“ |
+| blau, ruhig | Finger erkannt, er darf weg. Der ESP verbindet sich mit dem Nuki |
+| blau, dauerhaft blinkend | verbunden, das Nuki arbeitet |
 | rot | unbekannt, gesperrt oder das Nuki hat nicht reagiert |
+
+Am ESP steht, wo die Zeit bleibt:
+
+| Anzeige | Bedeutung |
+|---|---|
+| Nuki Ablauf | Dauer beim letzten Finger: Scan, dann ab erkanntem Finger Funkstrecke, Verbindung, fertig. „Fertig“ meldet das Schloss erst, wenn es die Falle wieder losgelassen hat, die Tür geht früher auf |
+| Nuki Meldungen | wie oft das Schloss in der letzten Minute zu hören war. Je seltener, desto länger dauert das Verbinden |
+| Nuki Energiesparmodus | Einstellung des Schlosses, zu ändern in der Nuki-App. Sparsamer heißt langsamer |
 
 **Koppeln** (unter Sicherheit → „Nuki am Tür-ESP“, nur Administratoren):
 
@@ -416,4 +425,4 @@ Geschwärzt sind IP- und MAC-Adressen, Zugangsdaten, E-Mail-Adressen und Standor
 
 ## Stand
 
-Version 0.15.1.
+Version 0.15.2.

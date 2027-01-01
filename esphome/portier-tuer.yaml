@@ -21,6 +21,11 @@ esphome:
   name: "esp32-eingangstuere"
   friendly_name: esp32-eingangstuere
   min_version: 2026.12.2       # ältere stürzen mit Bluetooth teils ab
+  # Beim Verbinden ohne Pause nach dem Nuki horchen (40 von 40 ms), sonst nur die halbe Zeit
+  # (30 von 60 ms): Das Schloss ist nur kurz in Abständen zu hören, dann hängt daran die Dauer.
+  build_flags:
+    - -DBTM_BLE_SCAN_FAST_INT=64
+    - -DBTM_BLE_SCAN_FAST_WIN=64
   on_boot:
     priority: -100
     then:
@@ -107,6 +112,14 @@ external_components:
   - source: github://hubelbubel/ha-portier@0.15.0
     components: [portier_handys]
 
+# Zählt, wie oft das Nuki zu hören ist, für „Nuki Meldungen“
+esp32_ble_tracker:
+  on_ble_advertise:
+    - then:
+        - lambda: |-
+            if (x.address_uint64() == id(haustuer_portier).get_nuki_lock()->get_address())
+              id(nuki_meldungen)++;
+
 esp32_ble:
   max_connections: 1           # nur das Nuki, spart Speicher
 
@@ -129,13 +142,18 @@ lock:
     connected: {name: "Nuki verbunden"}
     unpair: {name: "Nuki entkoppeln"}
     battery_level: {name: "Nuki Batterie"}
+    # Nur zum Nachsehen, ändern geht in der Nuki-App (der ESP hat keinen Sicherheitscode)
+    advertising_mode: {name: "Nuki Energiesparmodus", entity_category: diagnostic}
 
 globals:
   # Haltedauer nur für das nächste Öffnen (Aktion „oeffnen“), 0 = „Summer Dauer“
   - {id: summer_einmal_ms, type: int, initial_value: '0'}
   # Wie lange das Nuki nach einem Finger braucht, für „Nuki Ablauf“
   - {id: nuki_start, type: uint32_t, initial_value: '0'}
+  - {id: nuki_beruehrt, type: uint32_t, initial_value: '0'}
+  - {id: nuki_funk_ms, type: uint32_t, initial_value: '0'}
   - {id: nuki_verbunden_ms, type: uint32_t, initial_value: '0'}
+  - {id: nuki_meldungen, type: int, initial_value: '0'}
   - {id: failed_attempts, type: int, initial_value: '0'}
   - {id: locked_out, type: bool, initial_value: 'false'}
   # Aktion je Finger-ID, bleibt über Neustart und Update erhalten
@@ -226,18 +244,29 @@ script:
                 if (aktion == 1) id(haustuer_portier).open();
                 else if (aktion == 2) id(haustuer_portier).unlock();
                 else id(haustuer_portier).lock();
-            - script.execute:
-                id: zeige
-                farbe: 2
-                anzahl: 0      # blinkt, bis das Ergebnis kommt
-                text: !lambda 'return "Finger " + to_string(nummer) + " erkannt, Nuki läuft";'
+            # Ruhig blau: Finger erkannt, er darf weg. Blinken erst, wenn das Schloss dran ist
+            - script.stop: zeige
+            - fingerprint_grow.aura_led_control: {state: ALWAYS_ON, speed: 0, color: BLUE, count: 0}
+            - text_sensor.template.publish:
+                id: fingerprint_state
+                state: !lambda 'return "Finger " + to_string(nummer) + " erkannt, Nuki läuft";'
             - wait_until:      # das Schloss fängt an …
                 timeout: 20s
                 condition:
                   lambda: |-
                     return id(haustuer_portier).state ==
                            (aktion == 3 ? lock::LOCK_STATE_LOCKING : lock::LOCK_STATE_UNLOCKING);
-            - wait_until:      # … ist verbunden …
+            - wait_until:      # … die Funkstrecke steht …
+                timeout: 20s
+                condition:
+                  lambda: |-
+                    const auto funk = id(haustuer_portier).get_nuki_lock()->state();
+                    return funk == esp32_ble_tracker::ClientState::CONNECTED ||
+                           funk == esp32_ble_tracker::ClientState::ESTABLISHED ||
+                           (id(haustuer_portier).state != lock::LOCK_STATE_LOCKING &&
+                            id(haustuer_portier).state != lock::LOCK_STATE_UNLOCKING);
+            - lambda: 'id(nuki_funk_ms) = millis() - id(nuki_start);'
+            - wait_until:      # … ist bereit für den Befehl …
                 timeout: 20s
                 condition:
                   lambda: |-
@@ -245,6 +274,7 @@ script:
                            (id(haustuer_portier).state != lock::LOCK_STATE_LOCKING &&
                             id(haustuer_portier).state != lock::LOCK_STATE_UNLOCKING);
             - lambda: 'id(nuki_verbunden_ms) = millis() - id(nuki_start);'
+            - fingerprint_grow.aura_led_control: {state: FLASHING, speed: 25, color: BLUE, count: 0}
             - wait_until:      # … und ist fertig
                 timeout: 40s
                 condition:
@@ -252,8 +282,9 @@ script:
                     return id(haustuer_portier).state != lock::LOCK_STATE_LOCKING &&
                            id(haustuer_portier).state != lock::LOCK_STATE_UNLOCKING;
             - lambda: |-
-                char text[64];
-                snprintf(text, sizeof(text), "verbunden nach %.1f s, fertig nach %.1f s",
+                char text[96];
+                snprintf(text, sizeof(text), "Scan %.1f s, Funk nach %.1f s, verbunden nach %.1f s, fertig nach %.1f s",
+                         (id(nuki_start) - id(nuki_beruehrt)) / 1000.0f, id(nuki_funk_ms) / 1000.0f,
                          id(nuki_verbunden_ms) / 1000.0f, (millis() - id(nuki_start)) / 1000.0f);
                 id(nuki_ablauf).publish_state(text);
       - if:
@@ -293,6 +324,7 @@ fingerprint_grow:
   # Kommt danach kein Befehl, trennt sie sich nach 2 Sekunden.
   on_finger_scan_start:
     - lambda: |-
+        id(nuki_beruehrt) = millis();
         bool nuki_finger = false;
         for (int aktion : id(finger_aktionen)) nuki_finger |= aktion != 0;
         auto *nuki = id(haustuer_portier).get_nuki_lock();
@@ -411,6 +443,19 @@ sensor:
     status: {name: "Door Fingerprint Status", entity_category: diagnostic}
     capacity: {name: "Door Fingerprint Capacity", entity_category: diagnostic}
     security_level: {name: "Door Fingerprint Security Level", entity_category: diagnostic}
+  # Wie oft das Nuki in der letzten Minute zu hören war. Je seltener, desto länger dauert das
+  # Verbinden. Hängt am Energiesparmodus des Schlosses.
+  - platform: template
+    name: "Nuki Meldungen"
+    unit_of_measurement: "1/min"
+    state_class: measurement
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: 60s
+    lambda: |-
+      const int anzahl = id(nuki_meldungen);
+      id(nuki_meldungen) = 0;
+      return anzahl;
   # Zuletzt empfangenes Signal des Nuki. Unbekannt heißt: 5 Minuten nichts gehört, dann
   # merkt Portier auch nicht, wenn jemand am Schloss selbst auf- oder zuschließt.
   - platform: template

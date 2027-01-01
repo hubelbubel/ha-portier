@@ -115,6 +115,12 @@
     "schloss_ohne_oeffnen": {
       "message": "This lock cannot unlatch."
     },
+    "nuki_fehlt": {
+      "message": "The door ESP has no Nuki functions yet. Flash the ESPHome file from the repository."
+    },
+    "finger_aktion_unbestaetigt": {
+      "message": "The ESP did not confirm the change. Check whether it is reachable."
+    },
     "nicht_erlaubt": {
       "message": "You are not allowed to open the door with Portier. An administrator can change this under security."
     },

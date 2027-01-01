@@ -1,5 +1,14 @@
 # Änderungen
 
+## 0.14.0 – 01.01.2027
+
+- Neu: Jeder Finger kann etwas anderes auslösen: den Türsummer oder das Nuki (aufschließen und Tür öffnen, nur aufschließen, abschließen). Einstellen unter Personen → Person → Finger, direkt nach dem Anlernen oder beim Zuordnen. Gespeichert ist es am Tür-ESP und gilt auch ohne Home Assistant.
+- Neu: Der Tür-ESP spricht über Bluetooth selbst mit dem Nuki und ersetzt die Nuki Bridge. Koppeln, entkoppeln und das Schloss in Portier übernehmen unter Sicherheit → „Nuki am Tür-ESP“.
+- Dafür ist die neue ESPHome-Datei nötig (ESPHome ab 2026.12.2). Ohne sie bleibt alles wie bisher.
+- Im Protokoll steht, wer mit welchem Finger das Nuki geöffnet oder abgeschlossen hat, und wenn das Nuki nicht reagiert hat.
+- Neu unter Sicherheit und in der Diagnose-Datei: Arbeitsspeicher des ESP (frei, Tiefststand, größter Block) und Grund des letzten Neustarts, in der Diagnose mit Verlauf.
+- Die ESPHome-Datei ist kürzer und nutzt ESP-IDF statt Arduino, das spart Speicher.
+
 ## 0.13.0 – 30.12.2026
 
 - Neu unter Personen: „Finger anlernen“. Du wählst eine Person oder legst eine neue an, tippst auf den Finger und startest das Anlernen. Der Weg über die Seite einer Person bleibt.

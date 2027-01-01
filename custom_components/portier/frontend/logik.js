@@ -133,6 +133,44 @@ export function geoeffnetNach(klingel, ereignisse) {
   ) || null;
 }
 
+// Was ein Finger am Sensor auslöst: Schlüssel vom Server, Text in der Auswahl, Kurzform in Listen
+export const FINGER_AKTIONEN = [
+  ["summer", "Türsummer", "Türsummer"],
+  ["nuki_oeffnen", "Nuki: aufschließen und Tür öffnen", "Nuki öffnet die Tür"],
+  ["nuki_aufschliessen", "Nuki: nur aufschließen", "Nuki schließt auf"],
+  ["nuki_abschliessen", "Nuki: abschließen", "Nuki schließt ab"],
+];
+
+export function fingerAktion(nuki, fingerId) {
+  return nuki?.finger?.[fingerId] || "summer";
+}
+
+export function fingerAktionKurz(aktion) {
+  return (FINGER_AKTIONEN.find(([id]) => id === aktion) || FINGER_AKTIONEN[0])[2];
+}
+
+// Stand des Nuki am ESP. Die Werte sind true, false oder undefined (nicht gemeldet).
+export function nukiZustand({ online, gekoppelt, koppelt, verbunden }) {
+  if (online === false || gekoppelt === undefined) return { art: "weg", titel: "ESP nicht erreichbar", ton: "fehler" };
+  if (gekoppelt) return verbunden === false
+    ? { art: "gekoppelt", titel: "Gekoppelt, Schloss antwortet nicht", ton: "fehler" }
+    : { art: "gekoppelt", titel: "Gekoppelt", ton: "ok" };
+  return koppelt ? { art: "koppelt", titel: "Sucht das Nuki …", ton: "warn" } : { art: "frei", titel: "Nicht gekoppelt", ton: "aus" };
+}
+
+// Unter diesem Tiefststand wird es eng: Bluetooth und WLAN brauchen kurzzeitig je einige KB
+export const SPEICHER_KNAPP_KB = 20;
+
+// Arbeitsspeicher des ESP (Byte als Text) für das Panel; null, wenn er nichts meldet
+export function speicherStand({ frei, tief, block }) {
+  const kb = (x) => (Number.isFinite(parseFloat(x)) ? Math.round(parseFloat(x) / 1024) : null);
+  const w = { frei: kb(frei), tief: kb(tief), block: kb(block) };
+  if (w.frei == null) return null;
+  const text = (x) => (x == null ? "–" : `${x} KB`);
+  const knapp = w.tief != null && w.tief < SPEICHER_KNAPP_KB;
+  return { frei: text(w.frei), tief: text(w.tief), block: text(w.block), knapp };
+}
+
 const SCHLOSS_TITEL = {
   entriegelt: "Entriegelt", geoeffnet: "Tür geöffnet", verriegelt: "Verriegelt", blockiert: "Schloss blockiert",
 };
@@ -143,6 +181,11 @@ const SCHLOSS_VERB = {
 // Protokolleintrag des Türschlosses (Nuki). Am Schloss heißt: Nuki-App, Auto-Unlock, Keypad
 // oder Drehknauf – das Schloss sagt Home Assistant meist nicht, was davon.
 function schlossBeschreibung(e) {
+  if (e.quelle === "finger") {
+    const wer = e.person || `Finger ${e.finger_id ?? "?"}`;
+    if (e.aktion === "gescheitert") return { titel: "Nuki hat nicht reagiert", unter: `${wer} · bitte am Schloss nachsehen`, ton: "warn" };
+    return { titel: wer, unter: `${fingerText(e)} · Nuki schließt ab`, ton: "neutral" };
+  }
   const verb = SCHLOSS_VERB[e.aktion] || e.aktion;
   const ton = e.aktion === "blockiert" ? "warn" : e.aktion === "verriegelt" ? "neutral" : "gut";
   if (e.aktion === "blockiert") return { titel: SCHLOSS_TITEL.blockiert, unter: "Schloss klemmt, bitte nachsehen", ton };
@@ -220,7 +263,7 @@ export function beschreibung(e, ereignisse = []) {
   switch (e.art) {
     case "zugang":
       if (e.quelle === "ha") return { titel: e.wer || "Home Assistant", unter: `Über Home Assistant geöffnet${tuerZusatz(e, ereignisse)}`, ton: "gut" };
-      return { titel: e.person || `Finger ${e.finger_id}`, unter: `${fingerText(e)} · geöffnet${tuerZusatz(e, ereignisse)}`, ton: "gut" };
+      return { titel: e.person || `Finger ${e.finger_id}`, unter: `${fingerText(e)} · ${{ geoeffnet: "Nuki öffnet die Tür", entriegelt: "Nuki schließt auf" }[e.aktion] || "geöffnet"}${tuerZusatz(e, ereignisse)}`, ton: "gut" };
     case "abgelehnt":
       return { titel: e.person || `Finger ${e.finger_id}`, unter: "Erkannt, aber gesperrt", ton: "warn" };
     case "unbekannt": {

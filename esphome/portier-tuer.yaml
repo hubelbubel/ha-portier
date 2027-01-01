@@ -1,14 +1,14 @@
 # ============================================================
-# Portier – ESPHome-Konfiguration für den Fingerabdruck-ESP
+# Portier – ESPHome-Konfiguration für den Tür-ESP
 #
-# ESP32 + Grow R503 (UART) + Relais für den Türsummer + Klingeleingang.
-# Gegenstück zur Home-Assistant-Integration Portier: Portier findet die
-# Entitäten über ihre Namen. Namen deshalb nicht ändern (siehe README,
-# Abschnitt „ESPHome“). Pins an die eigene Verdrahtung anpassen.
+# ESP32 + Grow R503 (UART) + Relais für den Türsummer + Klingeleingang,
+# dazu ein Nuki-Schloss über Bluetooth (ersetzt die Nuki Bridge).
+# Portier findet die Entitäten über ihre Namen. Namen deshalb nicht ändern
+# (README, Abschnitt „ESPHome“). Pins an die eigene Verdrahtung anpassen.
 #
-# Zugangsdaten stehen nur in der secrets.yaml (Vorlage: secrets.example.yaml).
-# Der Türöffner funktioniert auch ohne Home Assistant: die Prüfung des
-# Fingers und das Schalten des Relais passieren auf dem ESP.
+# Finger prüfen, Summer schalten und Nuki bedienen passiert auf dem ESP,
+# also auch ohne Home Assistant. Was ein Finger tut, stellt Portier ein;
+# gespeichert ist es hier auf dem ESP.
 # ============================================================
 
 substitutions:
@@ -20,68 +20,67 @@ substitutions:
 esphome:
   name: "esp32-eingangstuere"
   friendly_name: esp32-eingangstuere
-  on_boot:                     # definierter Startzustand
+  min_version: 2026.12.2       # ältere stürzen mit Bluetooth teils ab
+  on_boot:
     priority: -100
     then:
-      - text_sensor.template.publish:
-          id: fingerprint_state
-          state: "Bereit"
+      - text_sensor.template.publish: {id: fingerprint_state, state: "Bereit"}
+      - script.execute: finger_aktionen_melden
 
 esp32:
   board: esp32dev
   framework:
-    type: arduino
+    type: esp-idf              # braucht weniger Speicher als arduino
 
 logger:
+  level: INFO
 
-# Key in secrets.yaml; kein Reboot alle 15 min, wenn HA mal weg ist
 api:
   encryption:
     key: !secret eingangstuere_api_key
-  reboot_timeout: 0s
+  reboot_timeout: 0s           # kein Neustart, wenn HA mal weg ist
   actions:
     - action: enroll
-      variables:
-        finger_id: int
-        num_scans: int
+      variables: {finger_id: int, num_scans: int}
       then:
         - fingerprint_grow.enroll:
             finger_id: !lambda 'return finger_id;'
             num_scans: !lambda 'return num_scans;'
-    # enroll_next entfernt. fingerprint_count als nächste ID ist nur
-    # korrekt, solange die IDs lückenlos 0..n-1 sind. Nach einem "delete" in der
-    # Mitte überschreibt enroll_next stillschweigend einen bestehenden Finger.
-    # -> IDs bewusst vergeben und in HA eine Namensliste pflegen.
     - action: cancel_enroll
       then:
         - fingerprint_grow.cancel_enroll:
     - action: delete
-      variables:
-        finger_id: int
+      variables: {finger_id: int}
       then:
         - fingerprint_grow.delete:
             finger_id: !lambda 'return finger_id;'
+        - script.execute: {id: finger_aktion_setzen, nummer: !lambda 'return finger_id;', aktion: 0}
     - action: delete_all
       then:
         - fingerprint_grow.delete_all:
-    # Öffnen mit eigener Haltedauer (Portier: „Leise öffnen“, z. B. 500 ms).
-    # Begrenzt auf 0,1–5 s; danach gilt wieder „Summer Dauer“.
-    - action: oeffnen
-      variables:
-        dauer_ms: int
+        - lambda: 'id(finger_aktionen).fill(0);'
+        - script.execute: finger_aktionen_melden
+    # Was der Finger tut: 0 Summer, 1 Nuki öffnen (Falle ziehen), 2 aufschließen, 3 abschließen
+    - action: finger_aktion
+      variables: {finger_id: int, aktion: int}
       then:
-        - globals.set:
-            id: summer_einmal_ms
-            value: !lambda 'return std::max<int>(100, std::min<int>(dauer_ms, 5000));'
+        - script.execute:
+            id: finger_aktion_setzen
+            nummer: !lambda 'return finger_id;'
+            aktion: !lambda 'return aktion;'
+    # Öffnen mit eigener Haltedauer (Portier: „Leise öffnen“), begrenzt auf 0,1–5 s
+    - action: oeffnen
+      variables: {dauer_ms: int}
+      then:
+        - lambda: 'id(summer_einmal_ms) = clamp<int>(dauer_ms, 100, 5000);'
         - switch.turn_on: door_opener
 
 ota:
   - platform: esphome
     encryption:                # nutzt den API-Key (ab ESPHome 2026.9)
-      # Nur beim Key-Wechsel: alten Key hier eintragen, flashen,
-      # danach diese Zeile wieder löschen.
-      # old_key: !secret eingangstuere_api_key_alt
 
+# Ohne Captive Portal: Sonst könnte jemand vor der Tür per WLAN-Störung den
+# Hotspot erzwingen und darüber die Konfiguration ändern.
 wifi:
   ssid: !secret wifi_ssid
   password: !secret wifi_password
@@ -89,74 +88,150 @@ wifi:
     ssid: "Esp32-eingangstuere"
     password: !secret eingangstuere_ap_password   # lang & zufällig (20+ Zeichen)
 
-# Captive Portal bewusst aus. Bei einem Türöffner soll niemand vor
-# der Tür per WLAN-Störung den Fallback-AP erzwingen und dann übers Portal
-# die Konfiguration ändern können. OTA über den AP geht weiterhin (verschlüsselt).
-# captive_portal:
+# Nuki über Bluetooth. Fester Stand der Komponente, damit ein Flashen nicht
+# ungeprüft neuen Code auf den Türöffner bringt.
+external_components:
+  - source: github://uriyacovy/ESPHome_nuki_lock@4dc6ae9c58eb5cc8a5037cb865e5c1e8ef98d1d2
+    components: [nuki_lock]
 
-# ------------------------------------------------------------
-# Zustand für die Brute-Force-Sperre
-# ------------------------------------------------------------
+esp32_ble:
+  max_connections: 1           # nur das Nuki, spart Speicher
+
+lock:
+  - platform: nuki_lock
+    id: haustuer_portier       # so heißt der ESP in der Nuki-App
+    name: "Nuki"
+    command_retries: 2         # sonst schlösse es noch auf, wenn niemand mehr da steht
+    pairing_mode: {name: "Nuki koppeln"}
+    paired: {name: "Nuki gekoppelt"}
+    connected: {name: "Nuki verbunden"}
+    unpair: {name: "Nuki entkoppeln"}
+    battery_level: {name: "Nuki Batterie"}
+    bt_signal_strength: {name: "Nuki Signal"}
+
 globals:
   # Haltedauer nur für das nächste Öffnen (Aktion „oeffnen“), 0 = „Summer Dauer“
-  - id: summer_einmal_ms
-    type: int
-    restore_value: false
-    initial_value: '0'
-  - id: failed_attempts
-    type: int
-    restore_value: false
-    initial_value: '0'
-  - id: locked_out
-    type: bool
-    restore_value: false
-    initial_value: 'false'
+  - {id: summer_einmal_ms, type: int, initial_value: '0'}
+  - {id: failed_attempts, type: int, initial_value: '0'}
+  - {id: locked_out, type: bool, initial_value: 'false'}
+  # Aktion je Finger-ID, bleibt über Neustart und Update erhalten
+  - id: finger_aktionen
+    type: std::array<uint8_t, 200>
+    restore_value: true
 
 script:
-  # Status-Text nach ein paar Sekunden zurücksetzen, damit HA auch bei
-  # gleichem Ergebnis zweimal hintereinander eine Änderung sieht
-  - id: reset_state
+  # LED blinkt, Text für HA; nach 10 s wieder „Bereit“, damit HA auch zweimal
+  # dasselbe Ergebnis als Änderung sieht. farbe: 1 rot, 2 blau, 3 lila
+  - id: zeige
     mode: restart
+    parameters: {farbe: int, anzahl: int, text: string}
     then:
+      - fingerprint_grow.aura_led_control:
+          state: FLASHING
+          speed: 25
+          color: !lambda 'return farbe;'
+          count: !lambda 'return anzahl;'
+      - text_sensor.template.publish: {id: fingerprint_state, state: !lambda 'return text;'}
       - delay: 10s
       - if:
           condition:
             lambda: 'return !id(locked_out);'
           then:
-            - text_sensor.template.publish:
-                id: fingerprint_state
-                state: "Bereit"
+            - text_sensor.template.publish: {id: fingerprint_state, state: "Bereit"}
 
   - id: reset_failed_attempts
     mode: restart
     then:
       - delay: ${fehlversuch_verfall}
-      - globals.set:
-          id: failed_attempts
-          value: '0'
+      - lambda: 'id(failed_attempts) = 0;'
 
   - id: start_lockout
     mode: restart
     then:
-      - globals.set:
-          id: locked_out
-          value: 'true'
-      - event.trigger:
-          id: fingerprint_event
-          event_type: lockout
-      - text_sensor.template.publish:
-          id: fingerprint_state
-          state: "Gesperrt (zu viele Fehlversuche)"
+      - lambda: 'id(locked_out) = true;'
+      - event.trigger: {id: fingerprint_event, event_type: lockout}
+      - text_sensor.template.publish: {id: fingerprint_state, state: "Gesperrt (zu viele Fehlversuche)"}
       - delay: ${sperrdauer}
-      - globals.set:
-          id: locked_out
-          value: 'false'
-      - globals.set:
-          id: failed_attempts
-          value: '0'
-      - text_sensor.template.publish:
-          id: fingerprint_state
-          state: "Bereit"
+      - script.execute: entsperren
+
+  - id: entsperren
+    then:
+      - lambda: |-
+          id(locked_out) = false;
+          id(failed_attempts) = 0;
+      - text_sensor.template.publish: {id: fingerprint_state, state: "Bereit"}
+
+  - id: finger_aktion_setzen
+    mode: queued
+    parameters: {nummer: int, aktion: int}
+    then:
+      - lambda: |-
+          if (nummer >= 0 && nummer < (int) id(finger_aktionen).size() && aktion >= 0 && aktion <= 3)
+            id(finger_aktionen)[nummer] = aktion;
+      - script.execute: finger_aktionen_melden
+
+  # Alle Finger, die nicht den Summer schalten, als „3:1 7:3“ (ID:Aktion). Daraus liest
+  # Portier, was wirklich gilt. HA nimmt höchstens 255 Zeichen, das reicht für 40 Finger.
+  - id: finger_aktionen_melden
+    mode: restart
+    then:
+      - lambda: |-
+          std::string text;
+          for (size_t i = 0; i < id(finger_aktionen).size() && text.size() < 245; i++)
+            if (id(finger_aktionen)[i] != 0)
+              text += (text.empty() ? "" : " ") + to_string(i) + ":" + to_string(id(finger_aktionen)[i]);
+          id(finger_aktionen_text).publish_state(text.empty() ? "nur Summer" : text);
+      - delay: 2s              # erst merkt sich ESPHome den Wert, dann gleich in den Flash
+      - lambda: 'global_preferences->sync();'
+
+  # Nuki bedienen und auf das Ergebnis warten: blau = erledigt, rot = nicht
+  - id: nuki_finger
+    mode: restart
+    parameters: {nummer: int, aktion: int}
+    then:
+      - if:
+          condition:
+            nuki_lock.paired:
+          then:
+            - event.trigger:
+                id: fingerprint_event
+                event_type: !lambda |-
+                  return aktion == 1 ? "nuki_open" : aktion == 2 ? "nuki_unlock" : "nuki_lock";
+            - script.execute:
+                id: zeige
+                farbe: 2
+                anzahl: 20
+                text: !lambda 'return "Finger " + to_string(nummer) + " erkannt, Nuki läuft";'
+            - lambda: |-
+                if (aktion == 1) id(haustuer_portier).open();
+                else if (aktion == 2) id(haustuer_portier).unlock();
+                else id(haustuer_portier).lock();
+            - wait_until:      # das Schloss fängt an …
+                timeout: 20s
+                condition:
+                  lambda: |-
+                    return id(haustuer_portier).state ==
+                           (aktion == 3 ? lock::LOCK_STATE_LOCKING : lock::LOCK_STATE_UNLOCKING);
+            - wait_until:      # … und ist fertig
+                timeout: 40s
+                condition:
+                  lambda: |-
+                    return id(haustuer_portier).state != lock::LOCK_STATE_LOCKING &&
+                           id(haustuer_portier).state != lock::LOCK_STATE_UNLOCKING;
+      - if:
+          condition:
+            lambda: |-
+              return id(haustuer_portier).is_paired() && id(haustuer_portier).state ==
+                     (aktion == 3 ? lock::LOCK_STATE_LOCKED : lock::LOCK_STATE_UNLOCKED);
+          then:
+            - script.execute:
+                id: zeige
+                farbe: 2
+                anzahl: 2
+                text: !lambda 'return "Finger " + to_string(nummer) + " erkannt, Nuki fertig";'
+          else:
+            - event.trigger: {id: fingerprint_event, event_type: nuki_failed}
+            - script.execute: {id: zeige, farbe: 1, anzahl: 6, text: "Nuki hat nicht reagiert"}
 
 uart:
   tx_pin: GPIO17
@@ -168,21 +243,16 @@ fingerprint_grow:
     number: GPIO4
     mode: INPUT_PULLUP
 
-  # Empfohlen: Sensor-Passwort. Ohne Passwort kann jemand das Kabel
-  # abklemmen und mit einem USB-UART-Adapter einen eigenen Finger anlernen.
+  # Empfohlen: Sensor-Passwort. Ohne kann jemand das Kabel abklemmen und mit
+  # einem USB-UART-Adapter einen eigenen Finger anlernen.
   #   Schritt 1 – einmal flashen:   new_password: !secret fingerprint_password
   #   Schritt 2 – danach ersetzen:  password: !secret fingerprint_password
   # ACHTUNG: Passwort vergessen = Sensor unbrauchbar. Gut aufheben!
   # In secrets.yaml als 0x + 8 Hex-Ziffern, z. B. aus: openssl rand -hex 4
 
   on_finger_scan_start:
-    - fingerprint_grow.aura_led_control:
-        state: FLASHING
-        speed: 30
-        color: PURPLE
-        count: 5
+    - fingerprint_grow.aura_led_control: {state: FLASHING, speed: 30, color: PURPLE, count: 5}
 
-  # Öffnen nur, wenn aktiv und nicht gesperrt
   on_finger_scan_matched:
     - if:
         condition:
@@ -190,194 +260,133 @@ fingerprint_grow:
             - lambda: 'return id(locked_out);'
             - switch.is_off: fingerprint_enabled
         then:
-          - fingerprint_grow.aura_led_control:
-              state: FLASHING
-              speed: 25
-              color: RED
-              count: 4
-          - event.trigger:
-              id: fingerprint_event
-              event_type: denied
-          - text_sensor.template.publish:
-              id: fingerprint_state
-              state: !lambda |-
-                return std::string(id(locked_out) ? "Gesperrt - Finger ignoriert"
-                                                  : "Deaktiviert - Finger ignoriert");
-          - script.execute: reset_state
+          - event.trigger: {id: fingerprint_event, event_type: denied}
+          - script.execute:
+              id: zeige
+              farbe: 1
+              anzahl: 4
+              text: !lambda |-
+                return id(locked_out) ? "Gesperrt - Finger ignoriert" : "Deaktiviert - Finger ignoriert";
         else:
-          - switch.turn_on: door_opener
-          - globals.set:
-              id: failed_attempts
-              value: '0'
-          - fingerprint_grow.aura_led_control:
-              state: BREATHING
-              speed: 200
-              color: BLUE
-              count: 1
-          - event.trigger:
-              id: fingerprint_event
-              event_type: matched
-          - text_sensor.template.publish:
-              id: fingerprint_state
-              state: !lambda 'return "Finger " + std::to_string(finger_id) + " erkannt";'
-          - script.execute: reset_state
+          - lambda: 'id(failed_attempts) = 0;'
+          - if:
+              condition:
+                lambda: 'return finger_id < id(finger_aktionen).size() && id(finger_aktionen)[finger_id] != 0;'
+              then:
+                - script.execute:
+                    id: nuki_finger
+                    nummer: !lambda 'return finger_id;'
+                    aktion: !lambda 'return id(finger_aktionen)[finger_id];'
+              else:
+                - switch.turn_on: door_opener
+                - event.trigger: {id: fingerprint_event, event_type: matched}
+                - script.execute:
+                    id: zeige
+                    farbe: 2
+                    anzahl: 2
+                    text: !lambda 'return "Finger " + to_string(finger_id) + " erkannt";'
 
-  # Fehlversuche zählen -> Sperre
   on_finger_scan_unmatched:
-    - globals.set:
-        id: failed_attempts
-        value: !lambda 'return id(failed_attempts) + 1;'
+    - lambda: 'id(failed_attempts) += 1;'
     - script.execute: reset_failed_attempts
-    - fingerprint_grow.aura_led_control:
-        state: FLASHING
-        speed: 25
-        color: RED
-        count: 2
-    - event.trigger:
-        id: fingerprint_event
-        event_type: unmatched
-    - text_sensor.template.publish:
-        id: fingerprint_state
-        state: "Unbekannter Finger"
-    - script.execute: reset_state
+    - event.trigger: {id: fingerprint_event, event_type: unmatched}
+    - script.execute: {id: zeige, farbe: 1, anzahl: 2, text: "Unbekannter Finger"}
     - if:
         condition:
           lambda: 'return id(failed_attempts) >= ${max_fehlversuche} && !id(locked_out);'
         then:
           - script.execute: start_lockout
 
-  # Rückmeldung bei schlechtem Scan (zählt nicht als Fehlversuch)
+  # Schlechter Scan zählt nicht als Fehlversuch
   on_finger_scan_invalid:
-    - fingerprint_grow.aura_led_control:
-        state: FLASHING
-        speed: 15
-        color: PURPLE
-        count: 2
-    - text_sensor.template.publish:
-        id: fingerprint_state
-        state: "Scan fehlgeschlagen"
-    - script.execute: reset_state
-
+    - script.execute: {id: zeige, farbe: 3, anzahl: 2, text: "Scan fehlgeschlagen"}
   on_finger_scan_misplaced:
-    - fingerprint_grow.aura_led_control:
-        state: FLASHING
-        speed: 15
-        color: PURPLE
-        count: 2
-    - text_sensor.template.publish:
-        id: fingerprint_state
-        state: "Finger nicht richtig aufgelegt"
-    - script.execute: reset_state
+    - script.execute: {id: zeige, farbe: 3, anzahl: 2, text: "Finger nicht richtig aufgelegt"}
 
   on_enrollment_scan:
-    - fingerprint_grow.aura_led_control:
-        state: FLASHING
-        speed: 25
-        color: BLUE
-        count: 2
-    - fingerprint_grow.aura_led_control:
-        state: ALWAYS_ON
-        speed: 0
-        color: PURPLE
-        count: 0
+    - script.stop: zeige
+    - fingerprint_grow.aura_led_control: {state: ALWAYS_ON, speed: 0, color: PURPLE, count: 0}
     - text_sensor.template.publish:
         id: fingerprint_state
-        state: !lambda 'return "Anlernen ID " + std::to_string(finger_id) + ": Scan " + std::to_string(scan_num) + " ok";'
-
+        state: !lambda 'return "Anlernen ID " + to_string(finger_id) + ": Scan " + to_string(scan_num) + " ok";'
   on_enrollment_done:
-    - fingerprint_grow.aura_led_control:
-        state: BREATHING
-        speed: 100
-        color: BLUE
-        count: 2
-    - text_sensor.template.publish:
-        id: fingerprint_state
-        state: !lambda 'return "Finger " + std::to_string(finger_id) + " angelernt";'
-    - script.execute: reset_state
-
+    # Eine früher gelöschte ID darf ihre alte Aktion nicht behalten
+    - script.execute: {id: finger_aktion_setzen, nummer: !lambda 'return finger_id;', aktion: 0}
+    - script.execute:
+        id: zeige
+        farbe: 2
+        anzahl: 2
+        text: !lambda 'return "Finger " + to_string(finger_id) + " angelernt";'
   on_enrollment_failed:
-    - fingerprint_grow.aura_led_control:
-        state: FLASHING
-        speed: 25
-        color: RED
-        count: 4
-    - text_sensor.template.publish:
-        id: fingerprint_state
-        state: !lambda 'return "Anlernen von ID " + std::to_string(finger_id) + " fehlgeschlagen";'
-    - script.execute: reset_state
+    - script.execute:
+        id: zeige
+        farbe: 1
+        anzahl: 4
+        text: !lambda 'return "Anlernen von ID " + to_string(finger_id) + " fehlgeschlagen";'
 
-# ------------------------------------------------------------
-# Event-Entitäten – feuern in HA bei JEDEM Ereignis,
-# auch wenn zweimal hintereinander dasselbe passiert
-# ------------------------------------------------------------
 event:
   - platform: template
     id: fingerprint_event
     name: "Fingerabdruck"
     icon: mdi:fingerprint
     event_types:
-      - matched     # erkannt und geöffnet
-      - unmatched   # unbekannter Finger
-      - denied      # erkannt, aber gesperrt/deaktiviert
-      - lockout     # Sperre ausgelöst
-
+      - matched       # erkannt, Summer an
+      - nuki_open     # erkannt, Nuki schließt auf und zieht die Falle
+      - nuki_unlock   # erkannt, Nuki schließt auf
+      - nuki_lock     # erkannt, Nuki schließt ab
+      - nuki_failed   # Nuki nicht gekoppelt, nicht erreichbar oder blockiert
+      - unmatched     # unbekannter Finger
+      - denied        # erkannt, aber gesperrt/deaktiviert
+      - lockout       # Sperre ausgelöst
   - platform: template
     id: doorbell_event
     name: "Klingel"
     device_class: doorbell
-    event_types:
-      - ring
+    event_types: [ring]
+
+debug:
+  update_interval: 60s
 
 sensor:
   - platform: fingerprint_grow
-    fingerprint_count:
-      name: "Door Fingerprint Count"
-      id: fingerprint_count
-    last_finger_id:
-      name: "Door Fingerprint Last Finger ID"
-    last_confidence:
-      name: "Door Fingerprint Last Confidence"
-    status:
-      name: "Door Fingerprint Status"
-      entity_category: diagnostic
-    capacity:
-      name: "Door Fingerprint Capacity"
-      entity_category: diagnostic
-    security_level:
-      name: "Door Fingerprint Security Level"
-      entity_category: diagnostic
-
-  # Diagnose
+    fingerprint_count: {name: "Door Fingerprint Count"}
+    last_finger_id: {name: "Door Fingerprint Last Finger ID"}
+    last_confidence: {name: "Door Fingerprint Last Confidence"}
+    status: {name: "Door Fingerprint Status", entity_category: diagnostic}
+    capacity: {name: "Door Fingerprint Capacity", entity_category: diagnostic}
+    security_level: {name: "Door Fingerprint Security Level", entity_category: diagnostic}
   - platform: wifi_signal
     name: "WLAN Signal"
     update_interval: 60s
   - platform: uptime
     name: "Uptime"
+  # Arbeitsspeicher: jetzt frei, niedrigster Stand seit dem Start, größtes Stück am Stück
+  - platform: debug
+    free: {name: "Speicher frei"}
+    min_free: {name: "Speicher Tiefststand"}
+    block: {name: "Speicher größter Block"}
 
 text_sensor:
   - platform: template
     id: fingerprint_state
     name: "Door Fingerprint State"
+  - platform: template
+    id: finger_aktionen_text
+    name: "Finger Aktionen"
+    entity_category: diagnostic
+  - platform: debug
+    reset_reason: {name: "Neustartgrund"}
 
 binary_sensor:
-  # device_class "door" entfernt (HA hielt die Klingel für eine
-  # offene Tür), Entprellung ergänzt, löst das Doorbell-Event aus
   - platform: gpio
-    pin:
-      number: GPIO14
-      mode: INPUT_PULLUP
-      inverted: true
+    pin: {number: GPIO14, mode: INPUT_PULLUP, inverted: true}
     name: "Eingangstüre Klingel"
     icon: mdi:bell-ring
     filters:
       # - delayed_on: 50ms   # nur bei Gleichspannungs-Signal: Störimpulse ignorieren
       - delayed_off: 200ms   # Prellen / Lücken bei Wechselspannung überbrücken
     on_press:
-      - event.trigger:
-          id: doorbell_event
-          event_type: ring
-
-
+      - event.trigger: {id: doorbell_event, event_type: ring}
   - platform: fingerprint_grow
     name: "Fingerabdruck Anlernmodus"
   - platform: template
@@ -393,15 +402,13 @@ switch:
     id: door_opener
     name: "Eingangstüre Summer"
     icon: "mdi:door"
-    restore_mode: ALWAYS_OFF   # explizit – nach Reboot nie an
+    restore_mode: ALWAYS_OFF   # nach einem Neustart nie an
     on_turn_on:
       - delay: !lambda |-
-          int ms = id(summer_einmal_ms) > 0 ? id(summer_einmal_ms)
-                                            : (int) (id(summer_dauer).state * 1000);
+          int ms = id(summer_einmal_ms) > 0 ? id(summer_einmal_ms) : (int) (id(summer_dauer).state * 1000);
           id(summer_einmal_ms) = 0;
           return ms;
       - switch.turn_off: door_opener
-
   # Fingerabdruck an/aus (Urlaub, Nacht, ...). Öffnen per HA geht weiter.
   - platform: template
     id: fingerprint_enabled
@@ -411,8 +418,7 @@ switch:
     restore_mode: RESTORE_DEFAULT_ON
 
 number:
-  # Haltedauer des Summers, in Home Assistant und im Portier-Panel einstellbar.
-  # Gilt für Finger, Schalter und Portier; bleibt über einen Neustart erhalten.
+  # Haltedauer des Summers für Finger, Schalter und Portier
   - platform: template
     id: summer_dauer
     name: "Summer Dauer"
@@ -428,20 +434,11 @@ number:
     optimistic: true
 
 button:
-  # Sperre manuell aufheben
   - platform: template
     name: "Fingerabdruck-Sperre aufheben"
     icon: mdi:lock-reset
     on_press:
       - script.stop: start_lockout
-      - globals.set:
-          id: locked_out
-          value: 'false'
-      - globals.set:
-          id: failed_attempts
-          value: '0'
-      - text_sensor.template.publish:
-          id: fingerprint_state
-          state: "Bereit"
+      - script.execute: entsperren
   - platform: restart
     name: "Neustart"

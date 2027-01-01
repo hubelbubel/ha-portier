@@ -139,6 +139,14 @@ EXCEPTIONS: dict[str, T] = {
         "Dieses Schloss kann die Falle nicht ziehen.",
         "This lock cannot unlatch.",
     ),
+    "nuki_fehlt": (
+        "Der Tür-ESP hat noch keine Nuki-Funktionen. Flashe die ESPHome-Datei aus dem Repo.",
+        "The door ESP has no Nuki functions yet. Flash the ESPHome file from the repository.",
+    ),
+    "finger_aktion_unbestaetigt": (
+        "Der ESP hat die Änderung nicht bestätigt. Prüfe, ob er erreichbar ist.",
+        "The ESP did not confirm the change. Check whether it is reachable.",
+    ),
     "nicht_erlaubt": (
         "Du darfst die Tür nicht über Portier öffnen. Ein Administrator kann das unter Sicherheit ändern.",
         "You are not allowed to open the door with Portier. An administrator can change this under security.",

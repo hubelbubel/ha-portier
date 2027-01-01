@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  anlageBanner, anlageZustand, anlernWahl, bandProzent, beschreibung, direktlink, geradeGeklingelt, geraeteName, gruppieren, liveKameras, nachBereich, restSekunden, sprechHindernis, tagName, tagesZahlen, tuerZustand, vereinen, zahlenText, zusammenfassen,
+  anlageBanner, anlageZustand, anlernWahl, bandProzent, beschreibung, direktlink, fingerAktion, fingerAktionKurz, geradeGeklingelt, geraeteName, gruppieren, liveKameras, nachBereich, nukiZustand, restSekunden, speicherStand, sprechHindernis, tagName, tagesZahlen, tuerZustand, vereinen, zahlenText, zusammenfassen,
 } from "../custom_components/portier/frontend/logik.js";
 
 const jetzt = new Date(2026, 11, 15, 9, 0);
@@ -254,4 +254,35 @@ test("Alarmanlage: Banner, solange sie scharf ist, Testbetrieb und Ernstfall ver
     assert.equal(b(z, { testbetrieb: true }).art, "test");
     assert.match(b(z, { testbetrieb: true }).titel, /^Testbetrieb: /);
   }
+});
+
+test("Finger bedient das Nuki am ESP", () => {
+  const e = { zeit: um(15, 8, 42), art: "zugang", person: "Alex", finger: "links_daumen", finger_id: 3 };
+  assert.equal(beschreibung({ ...e, aktion: "geoeffnet" }).unter, "Daumen links · Nuki öffnet die Tür");
+  assert.equal(beschreibung({ ...e, aktion: "entriegelt" }).unter, "Daumen links · Nuki schließt auf");
+  const s = { ...e, art: "schloss", quelle: "finger" };
+  assert.deepEqual(beschreibung({ ...s, aktion: "verriegelt" }), { titel: "Alex", unter: "Daumen links · Nuki schließt ab", ton: "neutral" });
+  assert.deepEqual(beschreibung({ ...s, aktion: "gescheitert" }), { titel: "Nuki hat nicht reagiert", unter: "Alex · bitte am Schloss nachsehen", ton: "warn" });
+});
+
+test("Aktion je Finger: ohne Eintrag der Türsummer", () => {
+  const nuki = { finger: { 3: "nuki_abschliessen" } };
+  assert.equal(fingerAktionKurz(fingerAktion(nuki, 3)), "Nuki schließt ab");
+  assert.equal(fingerAktionKurz(fingerAktion(nuki, 4)), "Türsummer");
+  assert.equal(fingerAktion(null, 4), "summer");
+});
+
+test("Stand des Nuki am ESP", () => {
+  assert.equal(nukiZustand({ gekoppelt: undefined }).art, "weg");
+  assert.equal(nukiZustand({ online: false, gekoppelt: true }).art, "weg");
+  assert.equal(nukiZustand({ gekoppelt: false, koppelt: false }).art, "frei");
+  assert.equal(nukiZustand({ gekoppelt: false, koppelt: true }).art, "koppelt");
+  assert.equal(nukiZustand({ gekoppelt: true, verbunden: true }).ton, "ok");
+  assert.equal(nukiZustand({ gekoppelt: true, verbunden: false }).ton, "fehler");
+});
+
+test("Arbeitsspeicher des ESP", () => {
+  assert.deepEqual(speicherStand({ frei: "81920", tief: "51200", block: "40960" }), { frei: "80 KB", tief: "50 KB", block: "40 KB", knapp: false });
+  assert.equal(speicherStand({ frei: "40960", tief: "10240" }).knapp, true);
+  assert.equal(speicherStand({ frei: "unavailable" }), null);
 });

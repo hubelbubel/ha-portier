@@ -6,7 +6,7 @@ from datetime import timedelta
 from typing import Final
 
 DOMAIN: Final = "portier"
-VERSION: Final = "0.13.0"
+VERSION: Final = "0.14.0"
 
 CONF_DEVICE: Final = "device_id"
 CONF_CAMERA: Final = "camera"
@@ -54,5 +54,20 @@ ROLLEN: Final[dict[str, tuple[str, tuple[str, ...]]]] = {
     "gesperrt": ("binary_sensor", ("Fingerabdruck gesperrt",)),
     "sperre_aufheben": ("button", ("Fingerabdruck-Sperre aufheben",)),
     "online": ("binary_sensor", ("Status",)),
+    # Nuki über Bluetooth direkt am ESP (ab Portier 0.14.0)
+    "nuki": ("lock", ("Nuki",)),
+    "nuki_koppeln": ("switch", ("Nuki koppeln",)),
+    "nuki_gekoppelt": ("binary_sensor", ("Nuki gekoppelt",)),
+    "nuki_verbunden": ("binary_sensor", ("Nuki verbunden",)),
+    "nuki_entkoppeln": ("button", ("Nuki entkoppeln",)),
+    "nuki_batterie": ("sensor", ("Nuki Batterie",)),
+    "nuki_signal": ("sensor", ("Nuki Signal",)),
+    "finger_aktionen": ("sensor", ("Finger Aktionen",)),
+    # Arbeitsspeicher des ESP in Byte und warum er zuletzt neu gestartet ist
+    "speicher_frei": ("sensor", ("Speicher frei",)),
+    "speicher_tief": ("sensor", ("Speicher Tiefststand",)),
+    "speicher_block": ("sensor", ("Speicher größter Block",)),
+    "neustartgrund": ("sensor", ("Neustartgrund",)),
+    "laufzeit": ("sensor", ("Uptime",)),
 }
 PFLICHT_ROLLEN: Final = ("scan", "letzte_id")

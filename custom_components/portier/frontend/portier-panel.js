@@ -2,8 +2,8 @@
 // Ohne Build-Schritt: ein Web Component, Daten über die Websocket-Befehle `portier/*`.
 
 import {
-  FINGER_NAMEN, HAND, anlageBanner, anlageZustand, anlernWahl, anwesenheitText, bandProzent, beschreibung, datumKurz, dauerText, direktlink, fotoZeit, geoeffnetNach, geradeGeklingelt, geraeteName,
-  grossAnfang, gruppieren, initialen, liveKameras, nachBereich, oeffnet, restSekunden, schlossZustand, tagesZahlen, tuerNach, tuerZustand, uhrzeit,
+  FINGER_AKTIONEN, FINGER_NAMEN, HAND, anlageBanner, anlageZustand, anlernWahl, anwesenheitText, bandProzent, beschreibung, datumKurz, dauerText, direktlink, fingerAktion, fingerAktionKurz, fotoZeit, geoeffnetNach, geradeGeklingelt, geraeteName,
+  grossAnfang, gruppieren, initialen, liveKameras, nachBereich, nukiZustand, oeffnet, restSekunden, schlossZustand, speicherStand, tagesZahlen, tuerNach, tuerZustand, uhrzeit,
   vereinen, zahlenText, zusammenfassen,
 } from "./logik.js";
 import { BRUECKE, TOKENS } from "./design.js";
@@ -306,6 +306,7 @@ class PortierPanel extends HTMLElement {
     this.toggleAttribute("hell", hass.themes?.darkMode === false);
     if (erstes) this._starten();
     else if (this._stand && this._statusSignatur() !== this._signatur) this._zeichnen();
+    if (this._stand) this._speicherZeigen();
     if (this._menue) this._menue.hass = hass;
     if (this._live?.offen) {
       this._live.hass = hass;
@@ -562,6 +563,7 @@ class PortierPanel extends HTMLElement {
       schloss: sch ? (sch.demo_zustand || zustandVon(sch.entitaet)) : undefined,
       tuer: zustandVon(this._stand.tuerkontakt),
       summerDauer: zustandVon(this._stand.entitaeten?.summer_dauer),
+      nuki: this._stand.nuki && !this._stand.demo ? [an("nuki_gekoppelt"), an("nuki_koppeln"), an("nuki_verbunden")] : undefined,
       schlossBatterie: sch ? zustandVon(sch.batterie) : undefined,
       // In der Auswahl der Melder leuchtet mit, wer gerade Bewegung sieht
       melder: this._schicht?.wahl === "melder" ? this._auswahl?.melder.map((m) => zustandVon(m.id)) : undefined,
@@ -851,6 +853,7 @@ class PortierPanel extends HTMLElement {
         <div class="zeile" style="min-height:56px"><span><span style="display:block">Fotos aufbewahren</span><span class="leise" style="font-size:12px">Nur lokal in Home Assistant</span></span>
         <select data-aktion="aufbewahrung" aria-label="Aufbewahrung" ${this._admin ? "" : "disabled"}>${tage.map((t) => `<option value="${t}" ${s.einstellungen.aufbewahrung_tage === t ? "selected" : ""}>${t} Tage</option>`).join("")}</select></div>` : ""}
     </section>`;
+    html += this._nukiAmEsp() + this._speicherKarte();
     html += this._anlageSicherheit();
     html += this._summer();
     html += this._oeffnenDuerfen();
@@ -866,6 +869,70 @@ class PortierPanel extends HTMLElement {
       ${this._schalterZeile("anlage-aktiv", "Alarmanlage", "Bewegung im Haus oder die Haustür lösen aus, wenn du sie scharf schaltest. Mit Licht und auf Wunsch mit Ton.", a.aktiv)}
       ${a.aktiv ? this._schalterZeile("testbetrieb", "Testbetrieb", "Scharf schalten und auslösen wie im Ernstfall, aber nur mit Mitteilungen. Licht und Ton bleiben aus. Umschalten geht nur unscharf.", a.testbetrieb, "anlage") : ""}
       ${this._admin ? this._zeileKnopf("anlage-einrichten", "", "Einrichten und testen", "Bewegungsmelder, PIN, Licht und Ton") : ""}</section>`;
+  }
+
+  // Nuki über Bluetooth am Tür-ESP: koppeln, übernehmen, entkoppeln
+  _nukiAmEsp() {
+    const s = this._stand;
+    if (s.demo) return "";
+    if (!s.nuki) {
+      return this._admin && !s.entitaeten.finger_aktionen ? `<section class="karte abschnitt" aria-label="Nuki am ESP"><h3>Nuki am Tür-ESP</h3>
+        <p class="leise" style="margin:4px 0 0;font-size:13px;line-height:1.4">Finger können auch ein Nuki bedienen, ohne Nuki Bridge. Dafür die ESPHome-Datei aus dem Repo neu flashen.</p></section>` : "";
+    }
+    const [gekoppelt, koppelt, verbunden] = this._status().nuki;
+    const z = nukiZustand({ online: this._status().online, gekoppelt, koppelt, verbunden });
+    const signal = parseFloat(this._zustand("nuki_signal")?.state);
+    const knopf = (befehl, text, art = "") => `<button class="knopf ${art}" style="margin-top:12px" data-aktion="nuki" data-wert="${befehl}">${text}</button>`;
+    const schritte = `<ol class="leise" style="margin:12px 0 0;padding-left:20px;font-size:13px;line-height:1.5">
+      <li>Nuki Bridge abstecken.</li>
+      <li>In der Nuki-App beim Schloss unter Einstellungen → Funktionen &amp; Konfiguration → Taste und LED das Koppeln über Bluetooth erlauben.</li>
+      <li>Hier „Nuki koppeln“ tippen.</li>
+      <li>Am Schloss die Taste etwa 5 Sekunden halten, bis der Ring dauerhaft leuchtet.</li></ol>`;
+    let html = `<section class="karte abschnitt" aria-label="Nuki am ESP"><h3>Nuki am Tür-ESP</h3>
+      <div class="zustand ${z.ton}"><span class="punkt-z"></span>${z.titel}</div>`;
+    if (z.art === "gekoppelt") {
+      html += `<p class="leise" style="margin:6px 0 0;font-size:13px;line-height:1.4">${Number.isFinite(signal) ? `Bluetooth-Signal ${Math.round(signal)} dBm. ` : ""}${s.nuki.in_portier ? "Was ein Finger tut, stellst du unter Personen ein." : "Portier bedient und überwacht noch ein anderes oder kein Schloss."}</p>`;
+      if (this._admin) html += `${s.nuki.in_portier ? "" : knopf("verwenden", "Dieses Schloss in Portier verwenden", "haupt")}${knopf("entkoppeln", "Entkoppeln", "gefahr")}`;
+    } else if (this._admin && z.art !== "weg") {
+      html += schritte + (z.art === "koppelt" ? knopf("abbrechen", "Koppeln abbrechen") : knopf("koppeln", "Nuki koppeln", "haupt"));
+    }
+    return `${html}</section>`;
+  }
+
+  // Arbeitsspeicher des ESP; die Zahlen ändern sich jede Minute und werden ohne neues Zeichnen gesetzt
+  _speicher() {
+    const roh = (r) => this._zustand(r)?.state;
+    return speicherStand({ frei: roh("speicher_frei"), tief: roh("speicher_tief"), block: roh("speicher_block") });
+  }
+
+  _speicherKarte() {
+    const w = this._speicher();
+    if (!w) return "";
+    const grund = this._zustand("neustartgrund")?.state;
+    const zeile = (name, feld) => `<div class="zeile"><span>${name}</span><span class="wert mono" data-speicher="${feld}">${w[feld]}</span></div>`;
+    return `<section class="karte zeilen" style="margin-top:10px" aria-label="Arbeitsspeicher des ESP">
+      ${zeile("ESP-Speicher frei", "frei")}${zeile("Tiefststand seit Neustart", "tief")}${zeile("Größter freier Block", "block")}
+      ${grund && !["unknown", "unavailable"].includes(grund) ? `<div class="zeile"><span>Letzter Neustart</span><span class="wert">${esc(grund)}</span></div>` : ""}
+      <p data-speicher-knapp ${w.knapp ? "" : "hidden"} style="margin:0;padding:12px 0;font-size:13px;line-height:1.4;color:var(--ds-error)">Der Speicher wird knapp, der ESP könnte abstürzen. Bitte die Diagnose-Datei schicken.</p></section>`;
+  }
+
+  _speicherZeigen() {
+    const felder = this.shadowRoot.querySelectorAll("[data-speicher]");
+    const w = felder.length ? this._speicher() : null;
+    if (!w) return;
+    for (const f of felder) if (f.textContent !== w[f.dataset.speicher]) f.textContent = w[f.dataset.speicher];
+    this.shadowRoot.querySelector("[data-speicher-knapp]").hidden = !w.knapp;
+  }
+
+  // Auswahl „Was macht der Finger?“, sobald der ESP das Nuki bedienen kann
+  _fingerWahl(fingerId) {
+    const { nuki } = this._stand;
+    if (!nuki) return "";
+    const jetzt = fingerAktion(nuki, fingerId);
+    const offen = jetzt !== "summer" && this._status().nuki?.[0] === false;
+    return `<label style="display:block;font-size:13px" class="leise">Was macht der Finger?
+      <select style="display:block;width:100%;min-height:48px;margin-top:6px;font-size:15px;color:var(--ds-text)" data-aktion="finger-aktion" data-wert="${fingerId}" ${this._admin ? "" : "disabled"}>${FINGER_AKTIONEN.map(([id, text]) => `<option value="${id}" ${id === jetzt ? "selected" : ""}>${text}</option>`).join("")}</select></label>
+      <p class="${offen ? "" : "leise"}" style="font-size:12px;margin:6px 2px 0;line-height:1.4${offen ? ";color:var(--ds-error)" : ""}">${offen ? "Das Nuki ist noch nicht gekoppelt, der Finger bewirkt so lange nichts. Koppeln unter Sicherheit." : "Gespeichert am Tür-ESP, gilt auch ohne Home Assistant."}</p>`;
   }
 
   _zeileKnopf(aktion, wert, name, text) {
@@ -1105,7 +1172,7 @@ class PortierPanel extends HTMLElement {
     const hauptbild = bildId && n ? `${bildId}_${n}` : bildId;
     let html = `<div class="kopf">${this._zurueckKnopf(s.zurueckText || "Protokoll")}<span style="flex:1"></span>${this._admin ? `<button class="ikon" data-aktion="eintrag-loeschen" data-wert="${e.id}" aria-label="Eintrag löschen">${icon("muell", 20)}</button>` : ""}</div>
       <div class="inhalt">${e.art === "anlage" ? `<p class="unter mono">${datumKurz(e.zeit)} · ${uhrzeit(e.zeit)}</p>` : `<div class="foto">${hauptbild ? `<img data-bild="${hauptbild}" alt="Foto der Kamera">` : `<span>${this._stand.kamera ? "Kein Foto" : "Keine Kamera eingerichtet"}</span>`}
-        <span class="marke-o" style="left:14px;bottom:14px">${datumKurz(e.zeit)} · ${uhrzeit(e.zeit)}${fotoZeit(e.foto_zeiten, n) ? ` · ${fotoZeit(e.foto_zeiten, n)}` : ""}</span>${b.ton === "warn" ? `<span class="badge">${{ unbekannt: "Unbekannt", schloss: "Blockiert", sperre: "Gesperrt", tuer: "Ohne Zugang" }[e.art] || "Abgelehnt"}</span>` : ""}</div>`}
+        <span class="marke-o" style="left:14px;bottom:14px">${datumKurz(e.zeit)} · ${uhrzeit(e.zeit)}${fotoZeit(e.foto_zeiten, n) ? ` · ${fotoZeit(e.foto_zeiten, n)}` : ""}</span>${b.ton === "warn" ? `<span class="badge">${{ unbekannt: "Unbekannt", schloss: e.aktion === "gescheitert" ? "Fehlgeschlagen" : "Blockiert", sperre: "Gesperrt", tuer: "Ohne Zugang" }[e.art] || "Abgelehnt"}</span>` : ""}</div>`}
       ${e.bilder > 1 ? `<div class="serie" role="group" aria-label="Fotoserie">${Array.from({ length: e.bilder }, (_, i) =>
         `<button class="${i === n ? "an" : ""}" data-aktion="serie" data-wert="${i}" aria-label="Foto ${i + 1}${fotoZeit(e.foto_zeiten, i) ? `, ${fotoZeit(e.foto_zeiten, i)}` : ""}" aria-pressed="${i === n}"><img data-bild="${bildId}${i ? `_${i}` : ""}" alt=""></button>`).join("")}</div>` : ""}
       <h1 class="titel" style="margin-top:20px;font-size:24px${b.ton === "warn" ? ";color:var(--ds-error)" : ""}">${esc(b.titel)}</h1><p class="unter" style="font-size:14px">${esc(b.unter)}${e.konfidenz ? ` · Übereinstimmung ${e.konfidenz}` : ""}</p>`;
@@ -1143,11 +1210,15 @@ class PortierPanel extends HTMLElement {
       <div class="inhalt"><h1 class="titel">${esc(p.name)}</h1><p class="unter">${p.gueltig_bis ? `${p.abgelaufen ? "Abgelaufen am" : "Gültig bis"} ${datumKurz(p.gueltig_bis)} – danach löscht Portier die Finger aus dem Sensor.` : "Unbefristet"}</p>
       <section class="karte abschnitt" style="margin-top:18px"><h3>Finger</h3><p class="leise" style="margin:4px 0 0;font-size:13px">${this._admin ? "Tippe auf einen Finger, um ihn anzulernen oder zu entfernen." : "Angelernte Finger"}</p>
         ${hand(p.finger, { auswahl, waehlbar: this._admin })}<div class="hand-legende"><span>linke Hand</span><span>rechte Hand</span></div></section>`;
+    if (this._stand.nuki && Object.keys(p.finger).length) {
+      html += `<section class="karte zeilen" style="margin-top:10px" aria-label="Was die Finger machen">${Object.keys(FINGER_NAMEN).filter((f) => f in p.finger).map((f) =>
+        `<div class="zeile"><span>${esc(grossAnfang(FINGER_NAMEN[f]))}</span><span class="wert">${fingerAktionKurz(fingerAktion(this._stand.nuki, p.finger[f]))}</span></div>`).join("")}</section>`;
+    }
     if (auswahl && this._admin) {
       html += `<section class="karte abschnitt"><h3>${esc(grossAnfang(FINGER_NAMEN[auswahl]))}</h3>
         <p class="leise" style="margin:4px 0 12px;font-size:13px">${angelernt ? `Im Sensor als ID ${p.finger[auswahl]}.` : "Noch nicht angelernt."}</p>
-        ${angelernt ? `<button class="knopf" data-aktion="finger-loesen" data-wert="${p.finger[auswahl]}">Nur Zuordnung lösen</button>
-          <p class="leise" style="font-size:12px;margin:6px 2px 12px;line-height:1.4">Der Finger bleibt im Sensor und öffnet weiter. Er steht danach unter Personen als „ohne Namen“ und lässt sich jemand anderem zuordnen.</p>
+        ${angelernt ? `${this._fingerWahl(p.finger[auswahl])}<button class="knopf" style="margin-top:14px" data-aktion="finger-loesen" data-wert="${p.finger[auswahl]}">Nur Zuordnung lösen</button>
+          <p class="leise" style="font-size:12px;margin:6px 2px 12px;line-height:1.4">Der Finger bleibt im Sensor und funktioniert weiter. Er steht danach unter Personen als „ohne Namen“ und lässt sich jemand anderem zuordnen.</p>
           <button class="knopf gefahr" data-aktion="finger-entfernen" data-wert="${p.finger[auswahl]}">Aus dem Sensor löschen</button>`
           : this._anlernKnopf("Jetzt anlernen", true)}</section>`;
     }
@@ -1190,7 +1261,7 @@ class PortierPanel extends HTMLElement {
     const anteil = lauf ? lauf.scans / lauf.gesamt : 0;
     const texte = {
       laeuft: lauf ? [`Scan ${Math.min(lauf.scans + 1, lauf.gesamt)} von ${lauf.gesamt}`, lauf.scans ? "Finger kurz anheben und wieder auflegen." : "Finger flach auf den Sensor legen."] : ["Einen Moment …", ""],
-      fertig: ["Angelernt", "Der Finger öffnet ab jetzt die Tür."],
+      fertig: ["Angelernt", this._stand.nuki ? "Der Finger funktioniert ab jetzt." : "Der Finger öffnet ab jetzt die Tür."],
       fehler: ["Hat nicht geklappt", "Nochmal versuchen, Finger ruhig und flach auflegen."],
     }[status];
     return `<div class="kopf"><button class="ikon" data-aktion="anlernen-abbrechen" aria-label="Abbrechen">${icon("zu")}</button><span style="flex:1;text-align:right;padding-right:12px;font-size:13px" class="leise">Finger anlernen</span></div>
@@ -1201,6 +1272,7 @@ class PortierPanel extends HTMLElement {
       ${lauf ? `<div class="segmente" style="width:${44 * lauf.gesamt}px;margin:18px auto 0">${Array.from({ length: lauf.gesamt }, (_, i) => `<span style="${i < lauf.scans ? "background:var(--ds-gold)" : ""}"></span>`).join("")}</div>` : ""}</div>
       <div style="margin-top:28px;display:flex;flex-direction:column;gap:12px">
       ${status === "laeuft" ? '<p class="hinweis">Jedes Mal etwas anders auflegen – mal mehr die Spitze, mal mehr die Mitte. Das macht das Erkennen später zuverlässiger.</p>' : ""}
+      ${status === "fertig" ? `<div>${this._fingerWahl(lauf.finger_id)}</div>` : ""}
       ${status === "fertig" ? '<button class="knopf haupt" data-aktion="anlernen-fertig">Fertig</button>' : ""}
       ${status === "fehler" ? '<button class="knopf haupt" data-aktion="anlernen-nochmal">Nochmal</button>' : ""}</div></div>`;
   }
@@ -1214,6 +1286,7 @@ class PortierPanel extends HTMLElement {
       <section class="karte abschnitt" style="margin-top:14px"><h3>Welcher Finger?</h3>${hand(p.finger, { auswahl: s.finger, waehlbar: true })}<div class="hand-legende"><span>linke Hand</span><span>rechte Hand</span></div></section>
       <button class="knopf haupt" style="margin-top:18px" data-aktion="zuordnen-speichern" ${s.finger ? "" : "disabled"}>${s.finger ? `Als ${esc(FINGER_NAMEN[s.finger])} speichern` : "Finger wählen"}</button>`
         : '<div class="leer">Lege zuerst eine Person an.</div>'}
+      ${this._stand.nuki ? `<section class="karte abschnitt">${this._fingerWahl(s.id)}</section>` : ""}
       ${this._admin ? `<button class="knopf gefahr" style="margin-top:10px" data-aktion="finger-entfernen" data-wert="${s.id}">Aus dem Sensor löschen</button>` : ""}</div>`;
   }
 
@@ -1376,6 +1449,10 @@ class PortierPanel extends HTMLElement {
       }
       case "schloss-foto":
         await this._ws({ type: "portier/einstellungen", schloss_foto: wert }); break;
+      case "nuki":
+        if (wert === "entkoppeln" && !confirm("Nuki entkoppeln? Finger können es dann nicht mehr bedienen. Den Eintrag des ESP in der Nuki-App danach dort löschen.")) return;
+        await this._ws({ type: "portier/nuki", befehl: wert });
+        this._melden({ koppeln: "Jetzt die Taste am Schloss halten.", abbrechen: "Abgebrochen.", entkoppeln: "Wird entkoppelt …", verwenden: "Übernommen, Portier lädt neu …" }[wert]); break;
       case "entsperren":
         await this._hass.callService("button", "press", { entity_id: this._stand.entitaeten.sperre_aufheben }); break;
       case "foto-bei": {
@@ -1398,6 +1475,10 @@ class PortierPanel extends HTMLElement {
       await this._anlage({ aktiv: e.target.checked }).catch(() => this._zeichnen());
     } else if (aktion === "aktiv") {
       await this._hass.callService("switch", e.target.checked ? "turn_on" : "turn_off", { entity_id: this._stand.entitaeten.aktiv });
+    } else if (aktion === "finger-aktion") {
+      e.target.disabled = true;
+      await this._ws({ type: "portier/finger/aktion", finger_id: Number(wert), aktion: e.target.value }).then(() => this._melden("Am ESP gespeichert."), () => {});
+      await this._laden();
     } else if (aktion === "summer-dauer") {
       await this._hass.callService("number", "set_value", { entity_id: this._stand.entitaeten.summer_dauer, value: Number(e.target.value) });
     } else if (aktion === "leise-dauer") {

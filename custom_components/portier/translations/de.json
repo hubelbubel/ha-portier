@@ -115,6 +115,12 @@
     "schloss_ohne_oeffnen": {
       "message": "Dieses Schloss kann die Falle nicht ziehen."
     },
+    "nuki_fehlt": {
+      "message": "Der Tür-ESP hat noch keine Nuki-Funktionen. Flashe die ESPHome-Datei aus dem Repo."
+    },
+    "finger_aktion_unbestaetigt": {
+      "message": "Der ESP hat die Änderung nicht bestätigt. Prüfe, ob er erreichbar ist."
+    },
     "nicht_erlaubt": {
       "message": "Du darfst die Tür nicht über Portier öffnen. Ein Administrator kann das unter Sicherheit ändern."
     },

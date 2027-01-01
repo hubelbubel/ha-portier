@@ -46,7 +46,7 @@ def finde(hass: HomeAssistant, device_id: str) -> EspGeraet | None:
                 break
     knoten = slugify(geraet.name or "")
     dienste = hass.services.async_services_for_domain("esphome")
-    for aktion in ("enroll", "cancel_enroll", "delete", "oeffnen"):
+    for aktion in ("enroll", "cancel_enroll", "delete", "oeffnen", "finger_aktion"):
         name = f"{knoten}_{aktion}"
         if name in dienste:
             ergebnis.aktionen[aktion] = name

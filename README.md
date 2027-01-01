@@ -25,6 +25,7 @@ Portier arbeitet mit einem selbstgebauten Fingerabdruck-Öffner: ESP32 mit Grow-
 | Türkontakt | Optional: jedes Öffnen der Tür im Protokoll mit Dauer, geprüft gegen Finger, Summer und Schloss; Alarm, wenn die Tür bei verriegeltem Schloss ohne Zugang aufgeht |
 | Alarmanlage | Optional: Bewegungsmelder im Haus und Haustür, Entität mit PIN fürs Dashboard, blinkende Lampen, Sirene auf Lautsprechern, siehe [Alarmanlage](#alarmanlage) |
 | Briefkasten | Optional: Kontakt an der Klappe, „Post ist da“ mit Foto und Benachrichtigung, 10 Minuten Sperrzeit |
+| Aktion je Finger | Optional mit Nuki: Jeder Finger schaltet den Türsummer oder bedient das Nuki, auch ohne Home Assistant, siehe [Nuki am Tür-ESP](#nuki-am-tür-esp) |
 | Türschloss | Optional, etwa ein Nuki: Zustand, Türkontakt, Batterie; Verriegeln, Entriegeln und Falle ziehen im Panel; jede Änderung im Protokoll |
 | Automationen | Event `event.portier_ereignis` mit Person und Finger (beim Schloss `aktion`, `quelle`, `wer`), Sensoren „Zuletzt geöffnet von“ und „Zuletzt geöffnet“ |
 
@@ -35,7 +36,7 @@ Die Entscheidung, ob die Tür aufgeht, trifft weiterhin der ESP. Fällt Home Ass
 | Was | Version / Hinweis |
 |---|---|
 | Home Assistant | ab 2026.10 |
-| ESPHome auf dem ESP | ab 2026.9 (verschlüsselte Updates), Konfiguration aus `esphome/portier-tuer.yaml` |
+| ESPHome auf dem ESP | ab 2026.12.2, Konfiguration aus `esphome/portier-tuer.yaml` |
 | Sensor | Grow R503 (andere Grow-Sensoren mit ESPHome `fingerprint_grow` sollten gehen) |
 | Kamera | optional, jede Kamera-Entität in HA (z. B. eine HomeKit-Türklingel) |
 | Kamera zum Sprechen | optional, eine zweite Kamera mit Lautsprecher und Mikrofon (z. B. Reolink); Gegensprechen braucht Home Assistant ab 2026.11 |
@@ -62,8 +63,15 @@ Die Entscheidung, ob die Tür aufgeht, trifft weiterhin der ESP. Fällt Home Ass
 | Fingerabdruck gesperrt | binary_sensor | Anzeige der Sperre |
 | Fingerabdruck-Sperre aufheben | button | Sperre aufheben im Panel |
 | Status | binary_sensor | Erreichbarkeit |
+| Nuki | lock | Türschloss am ESP |
+| Nuki koppeln, Nuki entkoppeln | switch, button | Kopplung im Panel |
+| Nuki gekoppelt, Nuki verbunden | binary_sensor | Stand der Kopplung |
+| Nuki Batterie, Nuki Signal | sensor | Anzeige |
+| Finger Aktionen | text_sensor | was jeder Finger auslöst, gemeldet vom ESP |
+| Speicher frei, Speicher Tiefststand, Speicher größter Block | sensor | Arbeitsspeicher des ESP |
+| Neustartgrund, Uptime | text_sensor, sensor | Diagnose |
 
-Dazu die Aktionen `enroll`, `cancel_enroll` und `delete` unter `api: actions:`, für „Leise öffnen“ auch `oeffnen` (Variable `dauer_ms`).
+Dazu die Aktionen `enroll`, `cancel_enroll` und `delete` unter `api: actions:`, für „Leise öffnen“ auch `oeffnen` (Variable `dauer_ms`), für die Aktion je Finger `finger_aktion` (Variablen `finger_id`, `aktion`).
 
 Werte der Konfiguration:
 
@@ -76,6 +84,47 @@ Werte der Konfiguration:
 | Leise öffnen | 0,5 Sekunden ab Werk, im Panel 0,2–1,5 s; der ESP lässt 0,1–5 s zu |
 
 **Leise öffnen:** Im Panel unter dem Knopf „Halten“ „Leise öffnen“ antippen; das Panel merkt sich die Wahl auf diesem Gerät. Dann zieht der Summer nur kurz. Ob die Tür bei so kurzer Zeit aufgeht, hängt vom Türöffner ab, deshalb erst ausprobieren. Finger, Benachrichtigung und Dashboard öffnen immer mit der normalen Dauer.
+
+## Nuki am Tür-ESP
+
+Der Tür-ESP kann ein Nuki Smart Lock über Bluetooth selbst bedienen ([ESPHome_nuki_lock](https://github.com/uriyacovy/ESPHome_nuki_lock), auf einen Stand festgelegt). Er koppelt sich als Bridge und ersetzt die Nuki Bridge; die App am Handy funktioniert an der Tür weiter.
+
+Ob es mit deinem Schloss und deinem ESP zuverlässig läuft, musst du ausprobieren: Gebaut und übersetzt ist es für ein Nuki 3.0 und einen ESP32 ohne PSRAM, an einer echten Tür ist es noch nicht bestätigt.
+
+| Auswahl bei einem Finger | Nummer am ESP | Im Protokoll |
+|---|---|---|
+| Türsummer (ab Werk) | 0 | Zugang |
+| Nuki: aufschließen und Tür öffnen (Falle ziehen) | 1 | Zugang, „Nuki öffnet die Tür“ |
+| Nuki: nur aufschließen | 2 | Zugang, „Nuki schließt auf“ |
+| Nuki: abschließen | 3 | „Nuki schließt ab“, zählt nicht als Zugang |
+
+Die Wahl steht am ESP und übersteht Neustarts und Updates. Portier zeigt nur, was der ESP meldet, und gibt einen Fehler aus, wenn er eine Änderung nicht innerhalb von 5 s bestätigt. Wird ein Finger gelöscht oder neu angelernt, gilt für diese Nummer wieder der Türsummer.
+
+| Ring am Sensor | Bedeutung |
+|---|---|
+| blau, zweimal | erledigt |
+| blau, dauerhaft blinkend | das Nuki arbeitet |
+| rot | unbekannt, gesperrt oder das Nuki hat nicht reagiert |
+
+**Koppeln** (unter Sicherheit → „Nuki am Tür-ESP“, nur Administratoren):
+
+1. Nuki Bridge abstecken.
+2. In der Nuki-App beim Schloss unter Einstellungen → Funktionen & Konfiguration → Taste und LED das Koppeln über Bluetooth erlauben.
+3. In Portier „Nuki koppeln“ tippen. Der ESP sucht 5 Minuten.
+4. Am Schloss die Taste etwa 5 Sekunden halten, bis der Ring dauerhaft leuchtet.
+5. „Dieses Schloss in Portier verwenden“ tippen, falls Portier noch ein anderes Schloss nutzt.
+
+Beim Entkoppeln vergisst nur der ESP das Schloss. Der Eintrag „haustuer_portier“ in der Nuki-App muss dort gelöscht werden.
+
+| Ohne Nuki Bridge | |
+|---|---|
+| Fernzugriff der Nuki-App | geht nicht mehr, dafür Portier und Home Assistant |
+| Wer am Schloss geöffnet hat (App, Auto-Unlock, Taste) | meldet der ESP nicht, im Protokoll steht „Am Schloss“ |
+| Nuki Web und Dienste, die darüber laufen | ohne Verbindung |
+
+**Arbeitsspeicher:** Bluetooth, WLAN und Verschlüsselung teilen sich auf einem ESP32 ohne PSRAM wenig Speicher. Unter Sicherheit stehen freier Speicher, Tiefststand seit dem Neustart, größter freier Block und der Grund des letzten Neustarts. Unter 20 KB Tiefststand warnt das Panel; der Wert ist eine vorsichtige Annahme, nicht gemessen.
+
+**Flash:** Die übersetzte Firmware ist mit ESPHome 2026.12.3 rund 1,28 MB groß, für Updates über WLAN stehen auf einem ESP32 mit 4 MB 1,83 MB bereit.
 
 ## Live-Bild und Gegensprechen
 
@@ -114,6 +163,7 @@ Portier liest die `lock`-Entität des Schlosses und sucht am selben Gerät den T
 |---|---|---|---|
 | `unlocked` | Entriegelt | ja, siehe unten | ja |
 | `open`, oder `opening` und danach `unlocked` | Tür geöffnet (Falle gezogen) | ja, siehe unten | ja |
+| `unlocking` und danach `unlocked`, obwohl schon entriegelt (nur Nuki am Tür-ESP, es meldet `open` nie) | Entriegelt; kam der Befehl zum Öffnen aus Portier, Tür geöffnet | ja, siehe unten | ja |
 | `unlocked` direkt nach `open` | – (Rückfall nach dem Falle-Ziehen) | – | – |
 | `locked` | Verriegelt | nein | nein |
 | `jammed` | Schloss blockiert | nein | ja |
@@ -121,6 +171,7 @@ Portier liest die `lock`-Entität des Schlosses und sucht am selben Gerät den T
 | Wer | Woran Portier es erkennt |
 |---|---|
 | Benutzer in Home Assistant | Befehl aus Portier (bis 60 s bis zur Rückmeldung des Schlosses) oder Benutzer im Kontext der Änderung (Dashboard, App) |
+| Finger am Sensor | Ereignis des Tür-ESP; die Meldung des Schlosses dazu (bis 60 s) wird nicht noch einmal eingetragen |
 | Am Schloss | alles andere: Nuki-App, Auto-Unlock, Keypad, Drehknauf, Automationen. Meldet das Schloss `changed_by`, steht das dabei |
 
 **Foto beim Entriegeln** (Sicherheit → Kamera):
@@ -309,7 +360,7 @@ Die Diagnose-Datei (Einstellungen → Geräte & Dienste → Portier → ⋮ → 
 
 | Inhalt | Umfang |
 |---|---|
-| Portier | Zuordnung am ESP, Schloss, Kontakte, letzte 100 Ereignisse, Einstellungen |
+| Portier | Zuordnung am ESP, Nuki und Aktion je Finger, Arbeitsspeicher und Grund des letzten Neustarts des ESP, Schloss, Kontakte, letzte 100 Ereignisse, Einstellungen |
 | Entitäten | eigene und gewählte mit Zustand, Attributen und Gerät; fehlende mit ähnlichen Namen |
 | Verlauf | 48 Stunden, Zahlen als Viertelstunden-Mittel, höchstens 80 Entitäten |
 | Statistik | Tageswerte der letzten 14 Tage |
@@ -320,4 +371,4 @@ Geschwärzt sind IP- und MAC-Adressen, Zugangsdaten, E-Mail-Adressen und Standor
 
 ## Stand
 
-Version 0.13.0.
+Version 0.14.0.

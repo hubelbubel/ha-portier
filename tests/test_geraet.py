@@ -144,7 +144,7 @@ def test_schloss_ereignis_braucht_aktion() -> None:
     with pytest.raises(g.VerzeichnisFehler):
         v.ereignis(g.SCHLOSS, JETZT)
     with pytest.raises(g.VerzeichnisFehler):
-        v.ereignis(g.ZUGANG, JETZT, aktion=g.ENTRIEGELT)
+        v.ereignis(g.ZUGANG, JETZT, aktion=g.VERRIEGELT)
     e = v.ereignis(g.SCHLOSS, JETZT, quelle=g.QUELLE_SCHLOSS, aktion=g.GEOEFFNET)
     assert g.Verzeichnis.aus_dict(v.als_dict()).ereignisse[0] == e
 
@@ -308,3 +308,14 @@ def test_umfeld_eines_alten_eintrags() -> None:
     assert v.umfeld(klingel.id) == [zugang, klingel]
     with pytest.raises(g.VerzeichnisFehler, match="ereignis_unbekannt"):
         v.umfeld("weg")
+
+
+def test_finger_aktionen_vom_esp_lesen() -> None:
+    assert g.finger_aktionen("3:1 7:3 12:2") == {
+        3: "nuki_oeffnen",
+        7: "nuki_abschliessen",
+        12: "nuki_aufschliessen",
+    }
+    assert g.finger_aktionen("nur Summer") == {}
+    assert g.finger_aktionen("unavailable") is None
+    assert g.finger_aktionen("5:9") == {}

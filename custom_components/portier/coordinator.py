@@ -63,7 +63,8 @@ from .const import (
 )
 from .esp import EspGeraet
 from .geraet import anlage as a
-from .schloss import zubehoer
+from .nuki import EspNuki
+from .schloss import am_esphome, zubehoer
 from .vorlauf import Vorlauf
 
 _LOGGER = logging.getLogger(__name__)
@@ -134,7 +135,10 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         self.tuerkontakt = tuerkontakt
         self.briefkasten = briefkasten
         self.schloss_zubehoer: dict[str, str] = zubehoer(hass, schloss) if schloss else {}
-        self.schloss_verfolger = g.SchlossVerfolger()
+        self.schloss_verfolger = g.SchlossVerfolger(
+            ohne_open=schloss is not None and am_esphome(hass, schloss)
+        )
+        self.nuki = EspNuki(hass, self)
         self.demo_schloss: str | None = "locked" if esp is None and schloss is None else None
         self._regung_zuletzt: datetime | None = None
         self._regung_warten: list[asyncio.Event] = []
@@ -152,7 +156,8 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         self._ereignis_hoerer: list[Callable[[g.Ereignis], None]] = []
         self._anlern_frist: CALLBACK_TYPE | None = None
         self._summer_pruefung: CALLBACK_TYPE | None = None
-        self._finger_wartet: str | None = None
+        self._finger_wartet: tuple[str, str | None] | None = None  # Art und Aktion
+        self._nuki_finger: int | None = None  # wer das Nuki zuletzt bediente
         self._finger_frist: CALLBACK_TYPE | None = None
 
     @property
@@ -220,6 +225,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
                 self._abmelden.append(
                     async_track_state_change_event(self.hass, ents["tueroeffner"], self._bei_summer)
                 )
+            self._abmelden += self.nuki.starten()
         if self.schloss:
             zustand = self.hass.states.get(self.schloss)
             self.schloss_verfolger.start(zustand.state if zustand else None)
@@ -318,7 +324,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         self._ereignis_hoerer.append(hoerer)
         return lambda: self._ereignis_hoerer.remove(hoerer)
 
-    async def _esp_aktion(self, aktion: str, daten: dict[str, Any] | None = None) -> None:
+    async def esp_aktion(self, aktion: str, daten: dict[str, Any] | None = None) -> None:
         if self.esp is None or aktion not in self.esp.aktionen:
             raise HomeAssistantError(
                 translation_domain=DOMAIN,
@@ -337,10 +343,18 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         if not _echtes_ereignis(neu, alt):
             return
         assert neu is not None
-        art = g.ESPHOME_TYPEN.get(str(neu.attributes.get("event_type")))
-        if art is None:
+        typ = g.ESPHOME_TYPEN.get(str(neu.attributes.get("event_type")))
+        if typ is None:
             return
-        if art not in (g.ZUGANG, g.ABGELEHNT):
+        art, aktion = typ
+        if aktion == g.GESCHEITERT:
+            self.schloss_verfolger.befehl = None
+            self.ereignis_eintragen(art, self._nuki_finger, quelle=g.QUELLE_FINGER, aktion=aktion)
+            return
+        if aktion is not None:
+            # Was das Schloss gleich meldet, steht schon mit dem Finger im Protokoll
+            self.schloss_verfolger.befohlen(aktion, None, dt_util.now(), g.QUELLE_FINGER)
+        elif art not in (g.ZUGANG, g.ABGELEHNT):
             self.ereignis_eintragen(art)
             return
         # Das ESP schickt „Last Finger ID“ und „Confidence“ vor dem Event, aber die
@@ -351,9 +365,9 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             self._finger_fertig()
         zustand = self.hass.states.get(self._finger_sensor)
         if zustand is not None and zustand.last_reported >= dt_util.utcnow() - FINGER_FRISCH:
-            self._finger_eintragen(art)
+            self._finger_eintragen(art, aktion)
             return
-        self._finger_wartet = art
+        self._finger_wartet = (art, aktion)
         self._finger_frist = async_call_later(self.hass, FINGER_WARTEN, self._finger_frist_um)
 
     @property
@@ -377,17 +391,25 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
 
     @callback
     def _finger_fertig(self) -> None:
-        art, self._finger_wartet = self._finger_wartet, None
+        wartet, self._finger_wartet = self._finger_wartet, None
         if self._finger_frist:
             self._finger_frist()
             self._finger_frist = None
-        if art is not None:
-            self._finger_eintragen(art)
+        if wartet is not None:
+            self._finger_eintragen(*wartet)
 
     @callback
-    def _finger_eintragen(self, art: str) -> None:
-        konfidenz = self._zahl("konfidenz") if art == g.ZUGANG else None
-        self.ereignis_eintragen(art, self._zahl("letzte_id"), konfidenz)
+    def _finger_eintragen(self, art: str, aktion: str | None) -> None:
+        finger_id = self._zahl("letzte_id")
+        if aktion is not None:
+            self._nuki_finger = finger_id
+        self.ereignis_eintragen(
+            art,
+            finger_id,
+            self._zahl("konfidenz") if art != g.ABGELEHNT else None,
+            quelle=g.QUELLE_FINGER if art == g.SCHLOSS else None,
+            aktion=aktion,
+        )
 
     @callback
     def _bei_klingel(self, event: Event[EventStateChangedData]) -> None:
@@ -766,13 +788,17 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         uhr = datetime.fromisoformat(eintrag.zeit).strftime("%H:%M")
         person = self.verzeichnis.personen.get(eintrag.person_id or "")
         name = person.name if person else eintrag.wer or f"Finger {eintrag.finger_id}"
+        wie = "aufgeschlossen" if eintrag.aktion == g.ENTRIEGELT else "geöffnet"
         return {
             g.KLINGEL: ("Es klingelt", f"An der Haustür · {uhr}"),
             g.UNBEKANNT: ("Unbekannter Finger", f"An der Haustür · {uhr}"),
             g.SPERRE: ("Fingerabdruck gesperrt", "Zu viele Fehlversuche an der Haustür"),
             g.ABGELEHNT: (f"{name} wurde nicht eingelassen", "Fingerabdruck ist gesperrt oder aus"),
-            g.ZUGANG: (f"{name} ist da", f"Haustür geöffnet · {uhr}"),
-            g.SCHLOSS: self._schloss_text(eintrag, uhr),
+            g.ZUGANG: (
+                f"{name} ist da",
+                f"Haustür {wie} · {uhr}",
+            ),
+            g.SCHLOSS: self._schloss_text(eintrag, uhr, name),
             g.TUER: self._tuer_text(eintrag, uhr),
             g.POST: ("Post ist da", f"Briefkasten · {uhr}"),
             g.ANLAGE: self._anlage_text(eintrag, uhr),
@@ -827,13 +853,16 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         return "Haustür geöffnet", f"{wer} ist rein · {uhr}" if wer else f"Nach Zugang · {uhr}"
 
     @staticmethod
-    def _schloss_text(eintrag: g.Ereignis, uhr: str) -> tuple[str, str]:
+    def _schloss_text(eintrag: g.Ereignis, uhr: str, name: str) -> tuple[str, str]:
         titel = {
             g.ENTRIEGELT: "Haustür entriegelt",
             g.GEOEFFNET: "Haustür geöffnet",
             g.VERRIEGELT: "Haustür verriegelt",
             g.BLOCKIERT: "Schloss blockiert",
+            g.GESCHEITERT: "Nuki hat nicht reagiert",
         }.get(eintrag.aktion or "", "Schloss")
+        if eintrag.quelle == g.QUELLE_FINGER:
+            return titel, f"Finger von {name} · {uhr}" if eintrag.person_id else f"{name} · {uhr}"
         if eintrag.quelle == g.QUELLE_HA:
             return titel, f"Von {eintrag.wer or 'Home Assistant'} · {uhr}"
         return titel, f"{eintrag.wer or 'Am Schloss'} · {uhr}"
@@ -1021,8 +1050,8 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         aenderung = self.schloss_verfolger.zustand(
             neu.state, dt_util.now(), user_id, neu.attributes.get("changed_by")
         )
-        if aenderung is None:
-            return
+        if aenderung is None or aenderung.quelle == g.QUELLE_FINGER:
+            return  # den Finger hat schon der ESP gemeldet
         if aenderung.quelle == g.QUELLE_HA and aenderung.wer == user_id and user_id:
             user = await self.hass.auth.async_get_user(user_id)
             aenderung.wer = user.name if user else None
@@ -1080,7 +1109,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         if finger not in g.FINGER:
             raise g.VerzeichnisFehler("finger_unbekannt")
         finger_id = self.verzeichnis.naechste_freie_id(self.kapazitaet)
-        await self._esp_aktion("enroll", {"finger_id": finger_id, "num_scans": ANLERN_SCANS})
+        await self.esp_aktion("enroll", {"finger_id": finger_id, "num_scans": ANLERN_SCANS})
         self.anlernen = Anlernen(person_id=person_id, finger=finger, finger_id=finger_id)
         if self.esp is not None and "zustand" not in self.esp.entitaeten:
             # Ohne Statustext keine Rückmeldung: gleich zuordnen.
@@ -1094,7 +1123,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         if self.anlernen is None:
             return
         if self.anlernen.status == "laeuft":
-            await self._esp_aktion("cancel_enroll")
+            await self.esp_aktion("cancel_enroll")
         self.anlernen = None
         self.geaendert()
 
@@ -1146,7 +1175,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
 
     async def finger_loeschen(self, finger_id: int) -> None:
         if not self.demo:
-            await self._esp_aktion("delete", {"finger_id": finger_id})
+            await self.esp_aktion("delete", {"finger_id": finger_id})
         self.verzeichnis.finger_entfernen(finger_id)
         self.geaendert()
 
@@ -1156,7 +1185,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             raise g.VerzeichnisFehler("person_unbekannt")
         for finger_id in sorted(person.finger.values()):
             if not self.demo:
-                await self._esp_aktion("delete", {"finger_id": finger_id})
+                await self.esp_aktion("delete", {"finger_id": finger_id})
         self.verzeichnis.person_loeschen(person_id)
         self.geaendert()
 
@@ -1224,7 +1253,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             for finger_id in sorted(person.finger.values()):
                 try:
                     if not self.demo:
-                        await self._esp_aktion("delete", {"finger_id": finger_id})
+                        await self.esp_aktion("delete", {"finger_id": finger_id})
                 except HomeAssistantError as err:
                     _LOGGER.warning("Finger %s nicht gelöscht: %s", finger_id, err)
                     continue
@@ -1290,6 +1319,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             "fehlversuche": v.fehlversuche(jetzt),
             "einstellungen": asdict(v.einstellungen),
             "anlage": self.anlage.stand(),
+            "nuki": self.nuki.stand(),
             "anlernen": asdict(self.anlernen) if self.anlernen else None,
             "leise_moeglich": self.leise_moeglich,
             "alarm_moeglich": self.alarm_moeglich,

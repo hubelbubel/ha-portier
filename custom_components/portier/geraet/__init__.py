@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime, timedelta
+import re
 from typing import Any
 import uuid
 
@@ -70,13 +71,26 @@ ENTRIEGELT = "entriegelt"
 GEOEFFNET = "geoeffnet"  # Falle gezogen
 VERRIEGELT = "verriegelt"
 BLOCKIERT = "blockiert"
-SCHLOSS_AKTIONEN: tuple[str, ...] = (ENTRIEGELT, GEOEFFNET, VERRIEGELT, BLOCKIERT)
-AKTIONEN: dict[str, tuple[str, ...]] = {SCHLOSS: SCHLOSS_AKTIONEN, ANLAGE: ANLAGE_AKTIONEN}
+GESCHEITERT = "gescheitert"  # ein Finger sollte das Schloss bedienen, es hat nicht reagiert
+SCHLOSS_AKTIONEN: tuple[str, ...] = (
+    ENTRIEGELT,
+    GEOEFFNET,
+    VERRIEGELT,
+    BLOCKIERT,
+    GESCHEITERT,
+)
+# Beim Zugang: None ist der Türsummer, sonst was der Finger am Nuki getan hat
+AKTIONEN: dict[str, tuple[str | None, ...]] = {
+    ZUGANG: (None, ENTRIEGELT, GEOEFFNET),
+    SCHLOSS: SCHLOSS_AKTIONEN,
+    ANLAGE: ANLAGE_AKTIONEN,
+}
 OEFFNENDE_AKTIONEN: tuple[str, ...] = (ENTRIEGELT, GEOEFFNET)
 
 # Quellen einer Schloss-Aktion
 QUELLE_HA = "ha"  # über Home Assistant (Portier, App, Dashboard) von einem Benutzer
 QUELLE_SCHLOSS = "schloss"  # am Schloss selbst: Nuki-App, Auto-Unlock, Keypad, Drehknauf
+QUELLE_FINGER = "finger"  # ein Finger am Sensor, der ESP bedient das Nuki selbst
 
 # Zustände einer HA-Entität `lock` -> Aktion im Protokoll
 SCHLOSS_ZUSTAENDE: dict[str, str] = {
@@ -88,13 +102,39 @@ SCHLOSS_ZUSTAENDE: dict[str, str] = {
 # So lange ordnet Portier eine Änderung des Schlosses seinem eigenen Befehl zu
 SCHLOSS_BEFEHL_GUELTIG = timedelta(seconds=60)
 
-# Ereignistypen des ESPHome-Events „Fingerabdruck“ -> Art im Protokoll
-ESPHOME_TYPEN: dict[str, str] = {
-    "matched": ZUGANG,
-    "unmatched": UNBEKANNT,
-    "denied": ABGELEHNT,
-    "lockout": SPERRE,
+# Ereignistypen des ESPHome-Events „Fingerabdruck“ -> Art und Aktion im Protokoll
+ESPHOME_TYPEN: dict[str, tuple[str, str | None]] = {
+    "matched": (ZUGANG, None),
+    "nuki_open": (ZUGANG, GEOEFFNET),
+    "nuki_unlock": (ZUGANG, ENTRIEGELT),
+    "nuki_lock": (SCHLOSS, VERRIEGELT),
+    "nuki_failed": (SCHLOSS, GESCHEITERT),
+    "unmatched": (UNBEKANNT, None),
+    "denied": (ABGELEHNT, None),
+    "lockout": (SPERRE, None),
 }
+
+# Was ein Finger auslöst; die Stelle in der Liste ist die Nummer am ESP (Aktion „finger_aktion“)
+SUMMER = "summer"
+FINGER_AKTIONEN: tuple[str, ...] = (
+    SUMMER,
+    "nuki_oeffnen",
+    "nuki_aufschliessen",
+    "nuki_abschliessen",
+)
+
+
+def finger_aktionen(text: str | None) -> dict[int, str] | None:
+    """Liest den Text „Finger Aktionen“ vom ESP, etwa „3:1 7:3“ (Finger-ID:Nummer der Aktion).
+
+    Wer nicht darin steht, schaltet den Türsummer. None: Der ESP hat (noch) nichts gemeldet.
+    """
+    if text is None or text in ("unknown", "unavailable", ""):
+        return None
+    return {
+        int(fid): FINGER_AKTIONEN[int(nr)] for fid, nr in re.findall(r"\b(\d+):([1-3])\b", text)
+    }
+
 
 MAX_EREIGNISSE = 1000
 # Auswahl der Listen im Panel; „klingel“ ist auch die Ansicht Klingel
@@ -149,10 +189,12 @@ class Ereignis:
     konfidenz: int | None = None
     bild: bool = False  # mindestens ein Foto
     bilder: int = 0  # Anzahl Fotos (Klingeln: kurze Serie)
-    quelle: str | None = None  # „ha“: über Home Assistant geöffnet (App, Panel, Dashboard)
+    # „ha“: über Home Assistant geöffnet (App, Panel, Dashboard); bei art „schloss“ auch „schloss“
+    # oder „finger“
+    quelle: str | None = None
     wer: str | None = None  # Name des HA-Benutzers bei quelle „ha“
-    # bei art „schloss“: entriegelt, geoeffnet, verriegelt, blockiert; bei „anlage“: scharf,
-    # unscharf, bewegung, alarm
+    # bei art „zugang“ per Finger am Nuki: geoeffnet, entriegelt; bei „schloss“: entriegelt,
+    # geoeffnet, verriegelt, blockiert, gescheitert; bei „anlage“: scharf, unscharf, bewegung, alarm
     aktion: str | None = None
     bewertung: str | None = None  # bei art „tuer“: ok, ohne_zugang, einbruch
     bezug: str | None = None  # bei art „tuer“: Ereignis, das die Tür freigegeben hat
@@ -273,7 +315,7 @@ class Verzeichnis:
         """
         anzahl = 0
         for e in self.ereignisse:
-            if e.finger_id != finger_id or e.art not in (ZUGANG, ABGELEHNT):
+            if e.finger_id != finger_id:
                 continue
             if e.person_id is not None:
                 if e.person_id != person_id:
@@ -364,7 +406,8 @@ class Verzeichnis:
             bezug=bezug,
             ort=ort,
         )
-        if art in (ZUGANG, ABGELEHNT) and finger_id is not None:
+        per_finger = art in (ZUGANG, ABGELEHNT) or quelle == QUELLE_FINGER
+        if per_finger and finger_id is not None:
             eintrag.finger_id = finger_id
             self.gesehen.add(finger_id)
             if treffer := self.wer(finger_id):
@@ -570,9 +613,12 @@ class Verzeichnis:
         return None
 
     def zugang_per_finger_seit(self, zeit: datetime) -> bool:
-        """Gab es seit `zeit` einen Zugang per Finger? (Der ESP schaltet den Summer selbst.)"""
+        """Hat seit `zeit` ein Finger den Summer geschaltet? (Das macht der ESP selbst.)"""
         return any(
-            e.art == ZUGANG and e.quelle is None and datetime.fromisoformat(e.zeit) >= zeit
+            e.art == ZUGANG
+            and e.quelle is None
+            and e.aktion is None
+            and datetime.fromisoformat(e.zeit) >= zeit
             for e in self.ereignisse[:20]
         )
 
@@ -582,7 +628,9 @@ class Verzeichnis:
         anzahl = 0
         grenze = jetzt - FEHLVERSUCH_FENSTER
         for eintrag in self.ereignisse:
-            per_finger = eintrag.art == ZUGANG and eintrag.quelle is None
+            per_finger = (
+                eintrag.art == ZUGANG and eintrag.quelle is None
+            ) or eintrag.quelle == QUELLE_FINGER
             if per_finger or eintrag.art == SPERRE or datetime.fromisoformat(eintrag.zeit) < grenze:
                 break
             if eintrag.art == UNBEKANNT:
@@ -697,7 +745,7 @@ class SchlossAenderung:
     """Was das Schloss getan hat und wer es war."""
 
     aktion: str
-    quelle: str  # QUELLE_HA oder QUELLE_SCHLOSS
+    quelle: str  # QUELLE_HA, QUELLE_SCHLOSS oder QUELLE_FINGER
     wer: str | None = None
 
 
@@ -709,19 +757,29 @@ class SchlossVerfolger:
     dem Falle-Ziehen meldet ein Nuki „open“ und kurz darauf wieder „unlocked“; das zweite ist
     kein neues Entriegeln. Manche Schlösser melden nur „opening“ und dann „unlocked“; das ist
     ein Öffnen. Den ersten Zustand nach dem Start kennt Portier nur, er wird nicht eingetragen.
+
+    `ohne_open`: Das Nuki am ESP meldet das Falle-Ziehen nie als „open“, sondern wie jedes
+    Entriegeln als „unlocking“ und „unlocked“, auch wenn es schon entriegelt war. Ohne Eintrag
+    dafür gälte die Tür als ohne Zugang geöffnet.
     """
 
     letzter: str | None = None
     oeffnet: bool = False
-    befehl: tuple[str, str | None, datetime] | None = None  # (aktion, wer, zeit)
+    ohne_open: bool = False
+    entriegelt: bool = False  # „unlocking“ gesehen (nur mit ohne_open)
+    # (aktion, wer, zeit, quelle)
+    befehl: tuple[str, str | None, datetime, str] | None = None
 
     def start(self, zustand: str | None) -> None:
         self.letzter = zustand if zustand in SCHLOSS_ZUSTAENDE else None
-        self.oeffnet = False
+        self.oeffnet = self.entriegelt = False
 
-    def befohlen(self, aktion: str, wer: str | None, zeit: datetime) -> None:
-        """Portier hat das Schloss angewiesen; die nächste passende Änderung gehört dazu."""
-        self.befehl = (aktion, wer, zeit)
+    def befohlen(
+        self, aktion: str, wer: str | None, zeit: datetime, quelle: str = QUELLE_HA
+    ) -> None:
+        """Portier oder ein Finger hat das Schloss angewiesen; die nächste passende Änderung
+        gehört dazu."""
+        self.befehl = (aktion, wer, zeit, quelle)
 
     def zustand(
         self,
@@ -735,25 +793,34 @@ class SchlossVerfolger:
         if zustand == "opening":
             self.oeffnet = True
             return None
+        if self.ohne_open and zustand == "unlocking":
+            self.entriegelt = True
+            return None
         if zustand not in SCHLOSS_ZUSTAENDE:
+            if zustand not in ("locking", "unlocking"):
+                self.entriegelt = False
             return None  # Übergang, unavailable, unknown: Endzustand bleibt gemerkt
         vorher, self.letzter = self.letzter, zustand
         oeffnet, self.oeffnet = self.oeffnet, False
+        entriegelt, self.entriegelt = self.entriegelt, False
         if vorher is None:
             return None
         if zustand == "unlocked" and vorher == "open":
             return None
-        if zustand == vorher and not oeffnet:
+        if zustand == vorher and not (oeffnet or (entriegelt and zustand == "unlocked")):
             return None
         aktion = GEOEFFNET if oeffnet and zustand == "unlocked" else SCHLOSS_ZUSTAENDE[zustand]
         befehl, self.befehl = self.befehl, None
         if befehl and zeit - befehl[2] <= SCHLOSS_BEFEHL_GUELTIG:
+            quelle = befehl[3]
+            if self.ohne_open and befehl[0] == GEOEFFNET and aktion == ENTRIEGELT:
+                aktion = GEOEFFNET
             if befehl[0] == aktion:
-                return SchlossAenderung(aktion, QUELLE_HA, befehl[1] or benutzer)
+                return SchlossAenderung(aktion, quelle, befehl[1] or benutzer)
             if befehl[0] == GEOEFFNET and aktion == ENTRIEGELT:
                 # Verriegeltes Schloss: erst entriegeln, dann die Falle ziehen
                 self.befehl = befehl
-                return SchlossAenderung(aktion, QUELLE_HA, befehl[1] or benutzer)
+                return SchlossAenderung(aktion, quelle, befehl[1] or benutzer)
         if benutzer:
             return SchlossAenderung(aktion, QUELLE_HA, benutzer)
         return SchlossAenderung(aktion, QUELLE_SCHLOSS, am_schloss or None)

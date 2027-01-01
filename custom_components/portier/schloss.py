@@ -8,6 +8,12 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
 
+def am_esphome(hass: HomeAssistant, schloss: str) -> bool:
+    """Kommt das Schloss von ESPHome, also vom Nuki am Tür-ESP?"""
+    eintrag = er.async_get(hass).async_get(schloss)
+    return eintrag is not None and eintrag.platform == "esphome"
+
+
 def zubehoer(hass: HomeAssistant, schloss: str) -> dict[str, str]:
     """Entitäten am selben Gerät wie das Schloss: `tuer` (Türkontakt), `batterie`.
 

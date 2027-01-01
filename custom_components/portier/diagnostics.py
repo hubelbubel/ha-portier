@@ -39,6 +39,7 @@ async def async_get_config_entry_diagnostics(
             "kapazitaet": stand["kapazitaet"],
             "leise_moeglich": stand["leise_moeglich"],
             "schloss": stand["schloss"],
+            "nuki_am_esp": coordinator.nuki.diagnose(),
             "schloss_zubehoer": coordinator.schloss_zubehoer,
             "tuerkontakt": coordinator.kontakt,
             "briefkasten": coordinator.briefkasten,

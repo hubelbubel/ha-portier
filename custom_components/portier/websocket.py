@@ -246,6 +246,52 @@ async def ws_finger_loeschen(
 
 @websocket_api.websocket_command(
     {
+        probatio.Required("type"): "portier/finger/aktion",
+        probatio.Required("finger_id"): probatio.All(int, probatio.Range(min=0, max=199)),
+        probatio.Required("aktion"): probatio.In(g.FINGER_AKTIONEN),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+@_mit_portier
+async def ws_finger_aktion(
+    hass: HomeAssistant,
+    conn: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    p: PortierCoordinator,
+) -> None:
+    await p.nuki.finger_setzen(msg["finger_id"], msg["aktion"])
+    conn.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): "portier/nuki",
+        probatio.Required("befehl"): probatio.In(
+            ("koppeln", "abbrechen", "entkoppeln", "verwenden")
+        ),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+@_mit_portier
+async def ws_nuki(
+    hass: HomeAssistant,
+    conn: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    p: PortierCoordinator,
+) -> None:
+    if msg["befehl"] == "verwenden":
+        p.nuki.verwenden()
+    elif msg["befehl"] == "entkoppeln":
+        await p.nuki.entkoppeln()
+    else:
+        await p.nuki.koppeln(msg["befehl"] == "koppeln")
+    conn.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
         probatio.Required("type"): "portier/anlernen/start",
         probatio.Required("person_id"): str,
         probatio.Required("finger"): probatio.In(g.FINGER),
@@ -454,6 +500,8 @@ def async_register(hass: HomeAssistant) -> None:
         ws_finger_zuordnen,
         ws_finger_loesen,
         ws_finger_loeschen,
+        ws_finger_aktion,
+        ws_nuki,
         ws_anlernen_start,
         ws_anlernen_abbrechen,
         ws_einstellungen,

@@ -8,6 +8,7 @@
 - Geöffnet wird nur nach echter Abwesenheit, einmal je Heimkehr, und nicht mehr, wenn die Tür schon anders geöffnet wurde, etwa mit dem Finger. Ein Handy im Flur öffnet nicht.
 - Unter Sicherheit stehen die aktuelle Signalstärke und die letzten Ergebnisse, auch warum nicht geöffnet wurde.
 - Dafür ist die neue ESPHome-Datei nötig. Ohne sie bleibt alles wie bisher.
+- Behoben: „Nuki Signal“ blieb nach einem Neustart des ESP auf 0 dBm. Der Wert kommt jetzt jede Minute neu und ist unbekannt, wenn der ESP das Nuki 5 Minuten lang nicht hört.
 - Behoben: In der Diagnose-Datei standen bei der Anwesenheit die Namen der Bewohner.
 
 ## 0.14.0 – 01.01.2027

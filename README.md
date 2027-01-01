@@ -67,7 +67,8 @@ Die Entscheidung, ob die Tür aufgeht, trifft weiterhin der ESP. Fällt Home Ass
 | Nuki | lock | Türschloss am ESP |
 | Nuki koppeln, Nuki entkoppeln | switch, button | Kopplung im Panel |
 | Nuki gekoppelt, Nuki verbunden | binary_sensor | Stand der Kopplung |
-| Nuki Batterie, Nuki Signal | sensor | Anzeige |
+| Nuki Batterie | sensor | Anzeige |
+| Nuki Signal | sensor | Empfang des Nuki, jede Minute; unbekannt nach 5 Minuten ohne Signal |
 | Finger Aktionen | text_sensor | was jeder Finger auslöst, gemeldet vom ESP |
 | Handy Signal, Handys gekoppelt, Handy Kopplung | text_sensor | Auto-Unlock |
 | Speicher frei, Speicher Tiefststand, Speicher größter Block | sensor | Arbeitsspeicher des ESP |
@@ -192,7 +193,7 @@ Ist der Testmodus aus, Auto-Unlock in der Nuki-App ausschalten, sonst öffnen be
 | Ungenaue Ortung | Meldet Home Assistant jemanden fälschlich als weg und wieder da, während sein Gerät außer Reichweite der Tür im Haus war, kann die Tür aufgehen, wenn es danach in ihre Nähe kommt |
 | Missbrauch | Bluetooth-Signale lassen sich aufzeichnen, nachahmen oder verlängern. Deshalb reicht das Signal nie allein. In den 10 Minuten nach einer echten Heimkehr, bei der die Tür noch nicht geöffnet wurde, schützt aber nur noch das Signal. Auto-Unlock ist bequem, nicht so sicher wie der Finger |
 | Alarmanlage | Öffnet Auto-Unlock, wird sie unscharf wie bei jedem Öffnen am Schloss |
-| Arbeitsspeicher | Der ESP sucht dauernd nach Bluetooth. Nach dem Flashen Tiefststand und Neustarts unter Sicherheit beobachten |
+| Arbeitsspeicher | Die Suche nach Bluetooth läuft für das Nuki ohnehin dauernd, dazu kommen wenige Hundert Byte. Nach dem Flashen Tiefststand und Neustarts unter Sicherheit beobachten |
 
 Die Schlüssel der Geräte bleiben auf dem ESP, sie stehen weder in Home Assistant noch in der Diagnose-Datei. Nach einem Tausch des ESP neu koppeln.
 

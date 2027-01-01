@@ -108,11 +108,6 @@ external_components:
 esp32_ble:
   max_connections: 1           # nur das Nuki, spart Speicher
 
-esp32_ble_tracker:
-  scan_parameters:             # gut ein Drittel der Zeit, der Rest bleibt dem WLAN
-    interval: 300ms
-    window: 110ms
-
 # Handys und Uhren für Auto-Unlock in Portier. Der ESP meldet nur, wer in der Nähe ist;
 # ob geöffnet wird, entscheidet Portier. Wer das nicht will, löscht diesen Block, die
 # beiden Aktionen „handy_…“ und die zweite Quelle unter external_components.
@@ -132,7 +127,6 @@ lock:
     connected: {name: "Nuki verbunden"}
     unpair: {name: "Nuki entkoppeln"}
     battery_level: {name: "Nuki Batterie"}
-    bt_signal_strength: {name: "Nuki Signal"}
 
 globals:
   # Haltedauer nur für das nächste Öffnen (Aktion „oeffnen“), 0 = „Summer Dauer“
@@ -380,6 +374,21 @@ sensor:
     status: {name: "Door Fingerprint Status", entity_category: diagnostic}
     capacity: {name: "Door Fingerprint Capacity", entity_category: diagnostic}
     security_level: {name: "Door Fingerprint Security Level", entity_category: diagnostic}
+  # Zuletzt empfangenes Signal des Nuki. Unbekannt heißt: 5 Minuten nichts gehört, dann
+  # merkt Portier auch nicht, wenn jemand am Schloss selbst auf- oder zuschließt.
+  - platform: template
+    name: "Nuki Signal"
+    unit_of_measurement: dBm
+    device_class: signal_strength
+    state_class: measurement
+    entity_category: diagnostic
+    accuracy_decimals: 0
+    update_interval: 60s
+    lambda: |-
+      auto *nuki = id(haustuer_portier).get_nuki_lock();
+      const int64_t gehoert = nuki->get_last_received_beacon_ts();
+      if (gehoert == 0 || esp_timer_get_time() / 1000 - gehoert > 300000) return NAN;
+      return nuki->get_rssi();
   - platform: wifi_signal
     name: "WLAN Signal"
     update_interval: 60s

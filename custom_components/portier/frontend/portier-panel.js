@@ -893,7 +893,7 @@ class PortierPanel extends HTMLElement {
     let html = `<section class="karte abschnitt" aria-label="Nuki am ESP"><h3>Nuki am Tür-ESP</h3>
       <div class="zustand ${z.ton}"><span class="punkt-z"></span>${z.titel}</div>`;
     if (z.art === "gekoppelt") {
-      html += `<p class="leise" style="margin:6px 0 0;font-size:13px;line-height:1.4">${Number.isFinite(signal) ? `Bluetooth-Signal ${Math.round(signal)} dBm. ` : ""}${s.nuki.in_portier ? "Was ein Finger tut, stellst du unter Personen ein." : "Portier bedient und überwacht noch ein anderes oder kein Schloss."}</p>`;
+      html += `<p class="leise" style="margin:6px 0 0;font-size:13px;line-height:1.4">${signal < 0 ? `Bluetooth-Signal ${Math.round(signal)} dBm. ` : ""}${s.nuki.in_portier ? "Was ein Finger tut, stellst du unter Personen ein." : "Portier bedient und überwacht noch ein anderes oder kein Schloss."}</p>`;
       if (this._admin) html += `${s.nuki.in_portier ? "" : knopf("verwenden", "Dieses Schloss in Portier verwenden", "haupt")}${knopf("entkoppeln", "Entkoppeln", "gefahr")}`;
     } else if (this._admin && z.art !== "weg") {
       html += schritte + (z.art === "koppelt" ? knopf("abbrechen", "Koppeln abbrechen") : knopf("koppeln", "Nuki koppeln", "haupt"));

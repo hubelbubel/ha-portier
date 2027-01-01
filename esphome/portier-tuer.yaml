@@ -26,6 +26,8 @@ esphome:
     then:
       - text_sensor.template.publish: {id: fingerprint_state, state: "Bereit"}
       - script.execute: finger_aktionen_melden
+      # Kurze Abstände auf der Verbindung zum Nuki: Ein Befehl sind viele kleine Nachrichten
+      - lambda: 'id(haustuer_portier).get_nuki_lock()->set_fast_connection(true);'
 
 esp32:
   board: esp32dev
@@ -131,6 +133,9 @@ lock:
 globals:
   # Haltedauer nur für das nächste Öffnen (Aktion „oeffnen“), 0 = „Summer Dauer“
   - {id: summer_einmal_ms, type: int, initial_value: '0'}
+  # Wie lange das Nuki nach einem Finger braucht, für „Nuki Ablauf“
+  - {id: nuki_start, type: uint32_t, initial_value: '0'}
+  - {id: nuki_verbunden_ms, type: uint32_t, initial_value: '0'}
   - {id: failed_attempts, type: int, initial_value: '0'}
   - {id: locked_out, type: bool, initial_value: 'false'}
   # Aktion je Finger-ID, bleibt über Neustart und Update erhalten
@@ -216,27 +221,41 @@ script:
                 id: fingerprint_event
                 event_type: !lambda |-
                   return aktion == 1 ? "nuki_open" : aktion == 2 ? "nuki_unlock" : "nuki_lock";
-            - script.execute:
-                id: zeige
-                farbe: 2
-                anzahl: 20
-                text: !lambda 'return "Finger " + to_string(nummer) + " erkannt, Nuki läuft";'
             - lambda: |-
+                id(nuki_start) = millis();
                 if (aktion == 1) id(haustuer_portier).open();
                 else if (aktion == 2) id(haustuer_portier).unlock();
                 else id(haustuer_portier).lock();
+            - script.execute:
+                id: zeige
+                farbe: 2
+                anzahl: 0      # blinkt, bis das Ergebnis kommt
+                text: !lambda 'return "Finger " + to_string(nummer) + " erkannt, Nuki läuft";'
             - wait_until:      # das Schloss fängt an …
                 timeout: 20s
                 condition:
                   lambda: |-
                     return id(haustuer_portier).state ==
                            (aktion == 3 ? lock::LOCK_STATE_LOCKING : lock::LOCK_STATE_UNLOCKING);
+            - wait_until:      # … ist verbunden …
+                timeout: 20s
+                condition:
+                  lambda: |-
+                    return id(haustuer_portier).get_nuki_lock()->connected() ||
+                           (id(haustuer_portier).state != lock::LOCK_STATE_LOCKING &&
+                            id(haustuer_portier).state != lock::LOCK_STATE_UNLOCKING);
+            - lambda: 'id(nuki_verbunden_ms) = millis() - id(nuki_start);'
             - wait_until:      # … und ist fertig
                 timeout: 40s
                 condition:
                   lambda: |-
                     return id(haustuer_portier).state != lock::LOCK_STATE_LOCKING &&
                            id(haustuer_portier).state != lock::LOCK_STATE_UNLOCKING;
+            - lambda: |-
+                char text[64];
+                snprintf(text, sizeof(text), "verbunden nach %.1f s, fertig nach %.1f s",
+                         id(nuki_verbunden_ms) / 1000.0f, (millis() - id(nuki_start)) / 1000.0f);
+                id(nuki_ablauf).publish_state(text);
       - if:
           condition:
             lambda: |-
@@ -269,8 +288,26 @@ fingerprint_grow:
   # ACHTUNG: Passwort vergessen = Sensor unbrauchbar. Gut aufheben!
   # In secrets.yaml als 0x + 8 Hex-Ziffern, z. B. aus: openssl rand -hex 4
 
+  # Nur einmal blinken: Der nächste LED-Befehl wartet, bis das Blinken vorbei ist, und hielte
+  # damit alles auf. Die Verbindung zum Nuki beginnt schon, während der Sensor noch vergleicht.
+  # Kommt danach kein Befehl, trennt sie sich nach 2 Sekunden.
   on_finger_scan_start:
-    - fingerprint_grow.aura_led_control: {state: FLASHING, speed: 30, color: PURPLE, count: 5}
+    - lambda: |-
+        bool nuki_finger = false;
+        for (int aktion : id(finger_aktionen)) nuki_finger |= aktion != 0;
+        auto *nuki = id(haustuer_portier).get_nuki_lock();
+        auto *suche = esp32_ble_tracker::global_esp32_ble_tracker;
+        const auto stand = suche->get_scanner_state();
+        if (nuki_finger && !id(locked_out) && id(fingerprint_enabled).state &&
+            nuki->is_paired_with_lock() && nuki->get_address() != 0 &&
+            nuki->state() == esp32_ble_tracker::ClientState::IDLE &&
+            (stand == esp32_ble_tracker::ScannerState::RUNNING ||
+             stand == esp32_ble_tracker::ScannerState::IDLE)) {
+          suche->stop_scan();               // suchen und verbinden geht nicht gleichzeitig
+          suche->set_scan_continuous(true); // danach weitersuchen
+          nuki->connect();
+        }
+    - fingerprint_grow.aura_led_control: {state: FLASHING, speed: 30, color: PURPLE, count: 1}
 
   on_finger_scan_matched:
     - if:
@@ -407,6 +444,11 @@ text_sensor:
   - platform: template
     id: finger_aktionen_text
     name: "Finger Aktionen"
+    entity_category: diagnostic
+  # Dauer beim letzten Nuki-Finger, ab erkanntem Finger
+  - platform: template
+    id: nuki_ablauf
+    name: "Nuki Ablauf"
     entity_category: diagnostic
   - platform: debug
     reset_reason: {name: "Neustartgrund"}

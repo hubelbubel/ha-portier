@@ -1,5 +1,11 @@
 # Änderungen
 
+## 0.15.1 – 01.01.2027
+
+- Das Nuki reagiert nach dem Finger schneller. Bisher wartete der ESP auf das Ende des lila Blinkens, bevor er den Befehl schickte. Außerdem verbindet er sich jetzt schon mit dem Schloss, während der Sensor den Finger noch vergleicht.
+- Neu am ESP: „Nuki Ablauf“ zeigt, wie lange Verbindung und Bewegung beim letzten Finger gedauert haben.
+- Beides steckt in der ESPHome-Datei, dafür den ESP neu flashen.
+
 ## 0.15.0 – 01.01.2027
 
 - Neu: Auto-Unlock. Portier macht auf, wenn jemand heimkommt und sein iPhone oder seine Apple Watch an der Tür ist. Ab Werk ist es aus, einschalten unter Sicherheit.

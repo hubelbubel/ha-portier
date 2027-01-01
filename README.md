@@ -106,7 +106,7 @@ Die Wahl steht am ESP und übersteht Neustarts und Updates. Portier zeigt nur, w
 | Ring am Sensor | Bedeutung |
 |---|---|
 | blau, zweimal | erledigt |
-| blau, dauerhaft blinkend | das Nuki arbeitet |
+| blau, dauerhaft blinkend | das Nuki arbeitet. Wie lange es gebraucht hat, steht am ESP unter „Nuki Ablauf“ |
 | rot | unbekannt, gesperrt oder das Nuki hat nicht reagiert |
 
 **Koppeln** (unter Sicherheit → „Nuki am Tür-ESP“, nur Administratoren):
@@ -416,4 +416,4 @@ Geschwärzt sind IP- und MAC-Adressen, Zugangsdaten, E-Mail-Adressen und Standor
 
 ## Stand
 
-Version 0.15.0.
+Version 0.15.1.

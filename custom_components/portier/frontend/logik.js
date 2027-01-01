@@ -189,6 +189,7 @@ function schlossBeschreibung(e) {
   const verb = SCHLOSS_VERB[e.aktion] || e.aktion;
   const ton = e.aktion === "blockiert" ? "warn" : e.aktion === "verriegelt" ? "neutral" : "gut";
   if (e.aktion === "blockiert") return { titel: SCHLOSS_TITEL.blockiert, unter: "Schloss klemmt, bitte nachsehen", ton };
+  if (e.quelle === "auto") return { titel: e.wer || "Auto-Unlock", unter: `Auto-Unlock hat ${verb}`, ton };
   if (e.quelle === "ha") return { titel: e.wer || "Home Assistant", unter: `Schloss über Home Assistant ${verb}`, ton };
   const foto = e.bild ? " · mit Foto" : "";
   return { titel: SCHLOSS_TITEL[e.aktion] || "Schloss", unter: `${e.wer ? `${e.wer} · ` : ""}Am Schloss ${verb}${foto}`, ton };
@@ -284,6 +285,10 @@ export function beschreibung(e, ereignisse = []) {
       return tuerBeschreibung(e, ereignisse);
     case "anlage":
       return anlageBeschreibung(e);
+    case "auto":
+      return e.aktion === "gescheitert"
+        ? { titel: "Auto-Unlock hat nicht geöffnet", unter: `${e.person || "Jemand"} war da, das Schloss hat nicht reagiert`, ton: "warn" }
+        : { titel: `Test: ${e.person || "Jemand"}`, unter: "Auto-Unlock hätte jetzt aufgemacht", ton: "neutral" };
     case "post":
       return { titel: "Post ist da", unter: `Briefkasten${e.bild ? " · mit Foto" : ""}`, ton: "neutral" };
     case "klingel": {
@@ -297,6 +302,56 @@ export function beschreibung(e, ereignisse = []) {
     default:
       return { titel: e.art, unter: "", ton: "neutral" };
   }
+}
+
+// Geräte für Auto-Unlock und wie man sie koppelt
+export const GERAETE = {
+  iphone: {
+    name: "iPhone",
+    schritte: [
+      "Mit dem iPhone zur Haustür gehen.",
+      "Einstellungen → Bluetooth öffnen und offen lassen.",
+      "Unter „Andere Geräte“ auf „Portier“ tippen.",
+      "„Koppeln“ bestätigen.",
+    ],
+  },
+  watch: {
+    name: "Apple Watch",
+    schritte: [
+      "Mit der Uhr zur Haustür gehen.",
+      "Auf der Uhr Einstellungen → Bluetooth öffnen und offen lassen.",
+      "Weiter unten, bei den Gesundheitsgeräten, auf „Portier“ tippen.",
+      "„Koppeln“ bestätigen.",
+    ],
+  },
+};
+
+// „1:-62 3:-80“ vom ESP -> { 1: -62, 3: -80 }; null, wenn er nichts meldet
+export function handySignale(text) {
+  if (!text || ["unknown", "unavailable"].includes(text)) return null;
+  return Object.fromEntries([...text.matchAll(/\b([1-6]):(-\d+)\b/g)].map((m) => [m[1], Number(m[2])]));
+}
+
+// Wer ist gerade wie stark an der Tür zu sehen? „Alex −62 dBm, Sam −80 dBm“
+export function anDerTuer(personen, text) {
+  const signale = handySignale(text);
+  if (!signale) return "Der ESP meldet gerade nichts.";
+  const da = personen.map((p) => [p.name, Math.max(...Object.values(p.geraete || {}).map((platz) => signale[platz] ?? -Infinity))])
+    .filter(([, s]) => Number.isFinite(s));
+  return da.length ? `Gerade zu sehen: ${da.map(([n, s]) => `${n} −${-s} dBm`).join(", ")}` : "Gerade ist kein Gerät zu sehen.";
+}
+
+// Ausgang einer Heimkehr für die Liste unter Sicherheit
+export function autoErgebnis(ergebnis, signal, test = false) {
+  const staerke = signal != null ? ` (−${-signal} dBm)` : "";
+  return {
+    aufmachen: `${test ? "Test: Hätte aufgemacht" : "Aufgemacht"}${staerke}`,
+    schon_offen: "Nicht nötig, die Tür war schon offen",
+    zu_kurz: "Nicht geöffnet, zu kurz weg",
+    zu_schwach: `Nicht geöffnet, Signal zu schwach${staerke}`,
+    nicht_gesehen: "Nicht geöffnet, kein Gerät neu an der Tür gesehen",
+    ort_fehlt: "Nicht geöffnet, die Ortung hat keine Heimkehr gemeldet",
+  }[ergebnis] || ergebnis;
 }
 
 const ANLAGE_WOMIT = { ha: "Über Home Assistant", zugang: "Durch Zugang", schloss: "Durch das Türschloss" };

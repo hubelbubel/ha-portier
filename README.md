@@ -26,6 +26,7 @@ Portier arbeitet mit einem selbstgebauten Fingerabdruck-Öffner: ESP32 mit Grow-
 | Alarmanlage | Optional: Bewegungsmelder im Haus und Haustür, Entität mit PIN fürs Dashboard, blinkende Lampen, Sirene auf Lautsprechern, siehe [Alarmanlage](#alarmanlage) |
 | Briefkasten | Optional: Kontakt an der Klappe, „Post ist da“ mit Foto und Benachrichtigung, 10 Minuten Sperrzeit |
 | Aktion je Finger | Optional mit Nuki: Jeder Finger schaltet den Türsummer oder bedient das Nuki, auch ohne Home Assistant, siehe [Nuki am Tür-ESP](#nuki-am-tür-esp) |
+| Auto-Unlock | Optional: macht auf, wenn jemand heimkommt und sein iPhone oder seine Apple Watch an der Tür ist, mit Testmodus, siehe [Auto-Unlock](#auto-unlock) |
 | Türschloss | Optional, etwa ein Nuki: Zustand, Türkontakt, Batterie; Verriegeln, Entriegeln und Falle ziehen im Panel; jede Änderung im Protokoll |
 | Automationen | Event `event.portier_ereignis` mit Person und Finger (beim Schloss `aktion`, `quelle`, `wer`), Sensoren „Zuletzt geöffnet von“ und „Zuletzt geöffnet“ |
 
@@ -68,10 +69,11 @@ Die Entscheidung, ob die Tür aufgeht, trifft weiterhin der ESP. Fällt Home Ass
 | Nuki gekoppelt, Nuki verbunden | binary_sensor | Stand der Kopplung |
 | Nuki Batterie, Nuki Signal | sensor | Anzeige |
 | Finger Aktionen | text_sensor | was jeder Finger auslöst, gemeldet vom ESP |
+| Handy Signal, Handys gekoppelt, Handy Kopplung | text_sensor | Auto-Unlock |
 | Speicher frei, Speicher Tiefststand, Speicher größter Block | sensor | Arbeitsspeicher des ESP |
 | Neustartgrund, Uptime | text_sensor, sensor | Diagnose |
 
-Dazu die Aktionen `enroll`, `cancel_enroll` und `delete` unter `api: actions:`, für „Leise öffnen“ auch `oeffnen` (Variable `dauer_ms`), für die Aktion je Finger `finger_aktion` (Variablen `finger_id`, `aktion`).
+Dazu die Aktionen `enroll`, `cancel_enroll` und `delete` unter `api: actions:`, für „Leise öffnen“ auch `oeffnen` (Variable `dauer_ms`), für die Aktion je Finger `finger_aktion` (Variablen `finger_id`, `aktion`), für Auto-Unlock `handy_koppeln` und `handy_loeschen` (Variable `platz`).
 
 Werte der Konfiguration:
 
@@ -124,7 +126,7 @@ Beim Entkoppeln vergisst nur der ESP das Schloss. Der Eintrag „haustuer_portie
 
 **Arbeitsspeicher:** Bluetooth, WLAN und Verschlüsselung teilen sich auf einem ESP32 ohne PSRAM wenig Speicher. Unter Sicherheit stehen freier Speicher, Tiefststand seit dem Neustart, größter freier Block und der Grund des letzten Neustarts. Unter 20 KB Tiefststand warnt das Panel; der Wert ist eine vorsichtige Annahme, nicht gemessen.
 
-**Flash:** Die übersetzte Firmware ist mit ESPHome 2026.12.3 rund 1,28 MB groß, für Updates über WLAN stehen auf einem ESP32 mit 4 MB 1,83 MB bereit.
+**Flash:** Die übersetzte Firmware ist mit ESPHome 2026.12.3 rund 1,29 MB groß (mit Auto-Unlock), für Updates über WLAN stehen auf einem ESP32 mit 4 MB 1,83 MB bereit.
 
 ## Live-Bild und Gegensprechen
 
@@ -155,6 +157,47 @@ Fehlt etwas davon, nennt die Seite den Grund und der Knopf bleibt gesperrt; das 
 | Gedrückt halten | Knöpfe „Live ansehen und sprechen“ und „Tür öffnen“ |
 | Portier ohne die Meldung öffnen | bis 2 Minuten nach dem Klingeln ebenfalls das Live-Bild |
 
+## Auto-Unlock
+
+Portier kann die Tür öffnen, wenn jemand heimkommt. Der Tür-ESP erkennt iPhone und Apple Watch über Bluetooth, die Entscheidung trifft Portier in Home Assistant. Ab Werk ist es aus, und nach dem Einschalten läuft zuerst der Testmodus. An einer echten Tür ist es noch nicht bestätigt.
+
+**Koppeln** (einmal je Gerät, unter Personen → Person → Auto-Unlock, nur Administratoren): iPhone und Apple Watch wechseln laufend ihre Bluetooth-Adresse. Beim Koppeln bekommt der ESP den Schlüssel, mit dem er sie wiedererkennt. Dafür zeigt er sich 2 Minuten lang als Pulsmesser „Portier“ in den Bluetooth-Einstellungen. Danach braucht das Gerät keine Verbindung mehr, der Eintrag „Portier“ darf dort wieder weg. Am ESP ist Platz für 6 Geräte. Die Uhr hat einen eigenen Schlüssel und wird getrennt gekoppelt.
+
+Geöffnet wird nur, wenn alles zusammenkommt:
+
+| Bedingung | Wert |
+|---|---|
+| Home Assistant meldet die Person als heimgekommen | höchstens 10 Minuten her |
+| Sie war vorher weg | mindestens 5 Minuten (3–60 einstellbar) |
+| Der ESP hat ihr Gerät vorher nicht gesehen | mindestens 3 Minuten lang. Ein Handy, das im Flur liegen blieb, öffnet also nicht |
+| Das Gerät ist jetzt nah | ab −70 dBm (−50 bis −85 einstellbar) |
+| Die Tür ist zu und war es auch | kein Öffnen in den 3 Minuten, bevor das Gerät auftaucht, und danach; beim eigenen Finger 15 Minuten |
+| Noch nicht geöffnet | einmal je Heimkehr; kommen zwei zusammen, genügt einmal |
+
+Ob zuerst die Ortung oder das Bluetooth-Signal da ist, spielt keine Rolle.
+
+| Einstellung (unter Sicherheit) | Wirkung |
+|---|---|
+| Testmodus (ab Werk an) | Statt zu öffnen kommt „Test: Jetzt würde ich für … aufmachen“. Der Eintrag im Protokoll zählt nicht als Zugang. Öffnet die Nuki-App die Tür, kommt die Nachricht trotzdem |
+| Was tun? | „Öffnen“ zieht die Falle, „Nur aufschließen“ nicht |
+| Ab welcher Signalstärke | Darunter steht, wie stark die Geräte gerade zu sehen sind |
+| Letzte Heimkehr | die letzten 5 Ergebnisse, auch warum nicht geöffnet wurde |
+
+Ist der Testmodus aus, Auto-Unlock in der Nuki-App ausschalten, sonst öffnen beide.
+
+| Grenze | |
+|---|---|
+| Ortung | kommt aus der Person in Home Assistant, also vom iPhone. Kommt jemand nur mit der Uhr heim, während das iPhone zu Hause liegt, bleibt die Tür zu |
+| Home Assistant | muss laufen. Finger funktionieren auch ohne |
+| Ungenaue Ortung | Meldet Home Assistant jemanden fälschlich als weg und wieder da, während sein Gerät außer Reichweite der Tür im Haus war, kann die Tür aufgehen, wenn es danach in ihre Nähe kommt |
+| Missbrauch | Bluetooth-Signale lassen sich aufzeichnen, nachahmen oder verlängern. Deshalb reicht das Signal nie allein. In den 10 Minuten nach einer echten Heimkehr, bei der die Tür noch nicht geöffnet wurde, schützt aber nur noch das Signal. Auto-Unlock ist bequem, nicht so sicher wie der Finger |
+| Alarmanlage | Öffnet Auto-Unlock, wird sie unscharf wie bei jedem Öffnen am Schloss |
+| Arbeitsspeicher | Der ESP sucht dauernd nach Bluetooth. Nach dem Flashen Tiefststand und Neustarts unter Sicherheit beobachten |
+
+Die Schlüssel der Geräte bleiben auf dem ESP, sie stehen weder in Home Assistant noch in der Diagnose-Datei. Nach einem Tausch des ESP neu koppeln.
+
+Wer Auto-Unlock nicht will, kann in der ESPHome-Datei den Block `portier_handys`, die Aktionen `handy_koppeln` und `handy_loeschen` und die zweite Quelle unter `external_components` löschen.
+
 ## Türschloss (Nuki)
 
 Portier liest die `lock`-Entität des Schlosses und sucht am selben Gerät den Türkontakt (`binary_sensor`, Geräteklasse „Tür“) und die Batterie. Das Schloss selbst wird weiter von seiner eigenen Integration verbunden; Portier bedient es nur über Home Assistant.
@@ -172,6 +215,7 @@ Portier liest die `lock`-Entität des Schlosses und sucht am selben Gerät den T
 |---|---|
 | Benutzer in Home Assistant | Befehl aus Portier (bis 60 s bis zur Rückmeldung des Schlosses) oder Benutzer im Kontext der Änderung (Dashboard, App) |
 | Finger am Sensor | Ereignis des Tür-ESP; die Meldung des Schlosses dazu (bis 60 s) wird nicht noch einmal eingetragen |
+| Auto-Unlock von Portier | eigener Befehl an das Schloss (bis 60 s bis zur Rückmeldung), mit dem Namen der Person |
 | Am Schloss | alles andere: Nuki-App, Auto-Unlock, Keypad, Drehknauf, Automationen. Meldet das Schloss `changed_by`, steht das dabei |
 
 **Foto beim Entriegeln** (Sicherheit → Kamera):
@@ -360,7 +404,7 @@ Die Diagnose-Datei (Einstellungen → Geräte & Dienste → Portier → ⋮ → 
 
 | Inhalt | Umfang |
 |---|---|
-| Portier | Zuordnung am ESP, Nuki und Aktion je Finger, Arbeitsspeicher und Grund des letzten Neustarts des ESP, Schloss, Kontakte, letzte 100 Ereignisse, Einstellungen |
+| Portier | Zuordnung am ESP, Nuki und Aktion je Finger, Auto-Unlock mit den letzten 20 Entscheidungen, Arbeitsspeicher und Grund des letzten Neustarts des ESP, Schloss, Kontakte, letzte 100 Ereignisse, Einstellungen |
 | Entitäten | eigene und gewählte mit Zustand, Attributen und Gerät; fehlende mit ähnlichen Namen |
 | Verlauf | 48 Stunden, Zahlen als Viertelstunden-Mittel, höchstens 80 Entitäten |
 | Statistik | Tageswerte der letzten 14 Tage |
@@ -371,4 +415,4 @@ Geschwärzt sind IP- und MAC-Adressen, Zugangsdaten, E-Mail-Adressen und Standor
 
 ## Stand
 
-Version 0.14.0.
+Version 0.15.0.

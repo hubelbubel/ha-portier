@@ -84,7 +84,8 @@
               "schloss": "Door lock",
               "tuer": "Door opened",
               "post": "Mail",
-              "anlage": "Alarm system"
+              "anlage": "Alarm system",
+              "auto": "Auto unlock"
             }
           }
         }
@@ -117,6 +118,9 @@
     },
     "nuki_fehlt": {
       "message": "The door ESP has no Nuki functions yet. Flash the ESPHome file from the repository."
+    },
+    "handys_fehlen": {
+      "message": "The door ESP cannot detect phones yet. Flash the ESPHome file from Portier 0.15.0 or later."
     },
     "finger_aktion_unbestaetigt": {
       "message": "The ESP did not confirm the change. Check whether it is reachable."

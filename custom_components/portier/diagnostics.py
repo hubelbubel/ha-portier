@@ -40,6 +40,7 @@ async def async_get_config_entry_diagnostics(
             "leise_moeglich": stand["leise_moeglich"],
             "schloss": stand["schloss"],
             "nuki_am_esp": coordinator.nuki.diagnose(),
+            "auto_unlock": coordinator.auto.diagnose(),
             "schloss_zubehoer": coordinator.schloss_zubehoer,
             "tuerkontakt": coordinator.kontakt,
             "briefkasten": coordinator.briefkasten,
@@ -52,7 +53,8 @@ async def async_get_config_entry_diagnostics(
             "personen": stand["personen"],
             "ohne_namen": stand["ohne_namen"],
             "fehlversuche": stand["fehlversuche"],
-            "anwesenheit": stand["anwesenheit"],
+            # Als Werte, denn nur dort werden Namen ersetzt
+            "anwesenheit": [{"wer": n, "ort": o} for n, o in stand["anwesenheit"].items()],
             "haus_leer": coordinator.haus_leer(),
             "bilder_vorher": {
                 "kamera": v.kamera,

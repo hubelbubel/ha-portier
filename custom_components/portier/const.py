@@ -6,7 +6,7 @@ from datetime import timedelta
 from typing import Final
 
 DOMAIN: Final = "portier"
-VERSION: Final = "0.14.0"
+VERSION: Final = "0.15.0"
 
 CONF_DEVICE: Final = "device_id"
 CONF_CAMERA: Final = "camera"
@@ -63,6 +63,10 @@ ROLLEN: Final[dict[str, tuple[str, tuple[str, ...]]]] = {
     "nuki_batterie": ("sensor", ("Nuki Batterie",)),
     "nuki_signal": ("sensor", ("Nuki Signal",)),
     "finger_aktionen": ("sensor", ("Finger Aktionen",)),
+    # Handys und Uhren für Auto-Unlock (ab Portier 0.15.0)
+    "handy_signal": ("sensor", ("Handy Signal",)),
+    "handy_gekoppelt": ("sensor", ("Handys gekoppelt",)),
+    "handy_kopplung": ("sensor", ("Handy Kopplung",)),
     # Arbeitsspeicher des ESP in Byte und warum er zuletzt neu gestartet ist
     "speicher_frei": ("sensor", ("Speicher frei",)),
     "speicher_tief": ("sensor", ("Speicher Tiefststand",)),

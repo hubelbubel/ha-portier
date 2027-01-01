@@ -84,7 +84,8 @@
               "schloss": "Türschloss",
               "tuer": "Tür geöffnet",
               "post": "Post",
-              "anlage": "Alarmanlage"
+              "anlage": "Alarmanlage",
+              "auto": "Auto-Unlock"
             }
           }
         }
@@ -117,6 +118,9 @@
     },
     "nuki_fehlt": {
       "message": "Der Tür-ESP hat noch keine Nuki-Funktionen. Flashe die ESPHome-Datei aus dem Repo."
+    },
+    "handys_fehlen": {
+      "message": "Der Tür-ESP kann noch keine Handys erkennen. Flashe die ESPHome-Datei ab Portier 0.15.0."
     },
     "finger_aktion_unbestaetigt": {
       "message": "Der ESP hat die Änderung nicht bestätigt. Prüfe, ob er erreichbar ist."

@@ -46,6 +46,7 @@ from homeassistant.util import dt as dt_util, slugify
 
 from . import geraet as g
 from .alarmanlage import Alarmanlage
+from .auto_unlock import AutoUnlock
 from .const import (
     ANLERN_SCANS,
     AUFRAEUMEN_INTERVALL,
@@ -139,6 +140,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             ohne_open=schloss is not None and am_esphome(hass, schloss)
         )
         self.nuki = EspNuki(hass, self)
+        self.auto = AutoUnlock(hass, self)
         self.demo_schloss: str | None = "locked" if esp is None and schloss is None else None
         self._regung_zuletzt: datetime | None = None
         self._regung_warten: list[asyncio.Event] = []
@@ -225,7 +227,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
                 self._abmelden.append(
                     async_track_state_change_event(self.hass, ents["tueroeffner"], self._bei_summer)
                 )
-            self._abmelden += self.nuki.starten()
+            self._abmelden += self.nuki.starten() + self.auto.starten()
         if self.schloss:
             zustand = self.hass.states.get(self.schloss)
             self.schloss_verfolger.start(zustand.state if zustand else None)
@@ -427,6 +429,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         wer: str | None = None,
         aktion: str | None = None,
         ort: str | None = None,
+        person_id: str | None = None,
     ) -> g.Ereignis:
         eintrag = self.verzeichnis.ereignis(
             art,
@@ -438,12 +441,16 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             aktion=aktion,
             ort=ort,
         )
-        eintrag.testbetrieb = art == g.ANLAGE and self.verzeichnis.anlage.testbetrieb
+        eintrag.person_id = person_id or eintrag.person_id
+        eintrag.testbetrieb = (art == g.ANLAGE and self.verzeichnis.anlage.testbetrieb) or (
+            art == g.AUTO and aktion is None
+        )
         self.letztes = eintrag
         self.config_entry.async_create_task(
             self.hass, self._fotos_und_nachricht(eintrag), f"{DOMAIN} {eintrag.id}"
         )
         self._melden(eintrag)
+        self.auto.eintrag(eintrag)
         self.anlage.zugang(eintrag)
         return eintrag
 
@@ -499,6 +506,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
     def _bei_anwesenheit(self, _event: Event[EventStateChangedData]) -> None:
         self._vorlauf_pruefen()
         self.anlage.anwesenheit_geaendert()
+        self.auto.anwesenheit_geaendert()
         async_dispatcher_send(self.hass, SIGNAL_AKTUALISIERT)
 
     @callback
@@ -529,6 +537,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
                 self.verzeichnis.anlage.testbetrieb,
             )
             self.letztes = eintrag
+            self.auto.eintrag(eintrag)
             self.geaendert()
             self.config_entry.async_create_task(
                 self.hass, self._tuer_pruefen(eintrag, vorher), f"{DOMAIN} {eintrag.id}"
@@ -802,6 +811,14 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             g.TUER: self._tuer_text(eintrag, uhr),
             g.POST: ("Post ist da", f"Briefkasten · {uhr}"),
             g.ANLAGE: self._anlage_text(eintrag, uhr),
+            g.AUTO: (
+                (f"Test: Jetzt würde ich für {name} aufmachen", f"Auto-Unlock · {uhr}")
+                if eintrag.testbetrieb
+                else (
+                    "Auto-Unlock hat nicht geöffnet",
+                    f"{name} ist da, aber das Schloss hat nicht reagiert · {uhr}",
+                )
+            ),
         }[eintrag.art]
 
     @staticmethod
@@ -863,6 +880,8 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         }.get(eintrag.aktion or "", "Schloss")
         if eintrag.quelle == g.QUELLE_FINGER:
             return titel, f"Finger von {name} · {uhr}" if eintrag.person_id else f"{name} · {uhr}"
+        if eintrag.quelle == g.QUELLE_AUTO:
+            return titel, f"Auto-Unlock für {eintrag.wer} · {uhr}"
         if eintrag.quelle == g.QUELLE_HA:
             return titel, f"Von {eintrag.wer or 'Home Assistant'} · {uhr}"
         return titel, f"{eintrag.wer or 'Am Schloss'} · {uhr}"
@@ -885,6 +904,8 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             gewaehlt = einst.post_melden
         elif eintrag.art == g.ANLAGE:
             gewaehlt = hinweis
+        elif eintrag.art == g.AUTO:
+            gewaehlt = True
         else:
             gewaehlt = eintrag.art in einst.benachrichtigen_bei
         if not (gewaehlt or alarm):
@@ -918,7 +939,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             daten["attachment"] = {"url": bild, "content-type": "jpeg"}
         elif eintrag.art == g.KLINGEL and self.kamera:
             daten["entity_id"] = self.kamera  # Foto kam zu spät: Die App holt das Bild selbst
-        if eintrag.art == g.KLINGEL or hinweis or eintrag.testbetrieb:
+        if eintrag.art in (g.KLINGEL, g.AUTO) or hinweis or eintrag.testbetrieb:
             # iPhone: „zeitkritisch“ kommt auch durch viele Fokus-Einstellungen
             daten["push"] = {"interruption-level": "time-sensitive"}
             daten["ttl"] = 0
@@ -1067,15 +1088,21 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
 
     async def schloss_befehl(self, befehl: str, context: Context | None = None) -> None:
         """Verriegeln, entriegeln oder die Falle ziehen; im Protokoll mit dem Benutzer."""
-        dienst, aktion = SCHLOSS_BEFEHLE[befehl]
         if befehl != "verriegeln":
             await self._oeffnen_pruefen(context)
         wer = None
         if context and context.user_id:
             user = await self.hass.auth.async_get_user(context.user_id)
             wer = user.name if user else None
+        await self.schloss_ausfuehren(befehl, wer, g.QUELLE_HA, context)
+
+    async def schloss_ausfuehren(
+        self, befehl: str, wer: str | None, quelle: str, context: Context | None = None
+    ) -> None:
+        """Ohne Prüfung, wer darf: für `schloss_befehl` und Auto-Unlock."""
+        dienst, aktion = SCHLOSS_BEFEHLE[befehl]
         if self.demo_schloss:
-            self.schloss_verfolger.befohlen(aktion, wer or "Demo", dt_util.now())
+            self.schloss_verfolger.befohlen(aktion, wer or "Demo", dt_util.now(), quelle)
             self.demo_schloss = DEMO_ZUSTAND[befehl]
             if aenderung := self.schloss_verfolger.zustand(self.demo_schloss, dt_util.now()):
                 self.ereignis_eintragen(
@@ -1092,7 +1119,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="schloss_ohne_oeffnen"
             )
-        self.schloss_verfolger.befohlen(aktion, wer, dt_util.now())
+        self.schloss_verfolger.befohlen(aktion, wer, dt_util.now(), quelle)
         try:
             await self.hass.services.async_call(
                 "lock", dienst, {"entity_id": self.schloss}, blocking=True, context=context
@@ -1186,6 +1213,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         for finger_id in sorted(person.finger.values()):
             if not self.demo:
                 await self.esp_aktion("delete", {"finger_id": finger_id})
+        await self.auto.alle_loeschen(person)
         self.verzeichnis.person_loeschen(person_id)
         self.geaendert()
 
@@ -1258,6 +1286,10 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
                     _LOGGER.warning("Finger %s nicht gelöscht: %s", finger_id, err)
                     continue
                 self.verzeichnis.finger_entfernen(finger_id)
+            try:
+                await self.auto.alle_loeschen(person)
+            except HomeAssistantError as err:
+                _LOGGER.warning("Geräte für Auto-Unlock nicht gelöscht: %s", err)
         if alt or abgelaufen:
             self.geaendert()
 
@@ -1320,6 +1352,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             "einstellungen": asdict(v.einstellungen),
             "anlage": self.anlage.stand(),
             "nuki": self.nuki.stand(),
+            "auto": self.auto.stand(),
             "anlernen": asdict(self.anlernen) if self.anlernen else None,
             "leise_moeglich": self.leise_moeglich,
             "alarm_moeglich": self.alarm_moeglich,

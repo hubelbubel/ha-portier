@@ -16,7 +16,7 @@ import probatio
 from . import geraet as g
 from .const import DOMAIN, SIGNAL_AKTUALISIERT
 from .coordinator import PortierCoordinator
-from .geraet import anlage as a
+from .geraet import anlage as a, autounlock as u
 
 type Befehl = Callable[
     [HomeAssistant, websocket_api.ActiveConnection, dict[str, Any], PortierCoordinator],
@@ -292,6 +292,89 @@ async def ws_nuki(
 
 @websocket_api.websocket_command(
     {
+        probatio.Required("type"): "portier/auto/geraet",
+        probatio.Required("befehl"): probatio.In(("koppeln", "abbrechen", "loeschen")),
+        probatio.Optional("person_id"): str,
+        probatio.Optional("geraet"): probatio.In(u.GERAETE),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+@_mit_portier
+async def ws_auto_geraet(
+    hass: HomeAssistant,
+    conn: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    p: PortierCoordinator,
+) -> None:
+    if msg["befehl"] == "abbrechen":
+        await p.auto.abbrechen()
+    else:
+        person = p.verzeichnis.personen.get(msg.get("person_id", ""))
+        if person is None or "geraet" not in msg:
+            raise g.VerzeichnisFehler("person_unbekannt")
+        if msg["befehl"] == "koppeln":
+            await p.auto.koppeln(person.id, msg["geraet"])
+        else:
+            await p.auto.geraet_loeschen(person, msg["geraet"])
+    conn.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): "portier/auto/bewohner",
+        probatio.Required("person_id"): str,
+        probatio.Required("ha_person"): probatio.Any(str, None),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+@_mit_portier
+async def ws_auto_bewohner(
+    hass: HomeAssistant,
+    conn: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    p: PortierCoordinator,
+) -> None:
+    person = p.verzeichnis.personen.get(msg["person_id"])
+    if person is None or (msg["ha_person"] and not msg["ha_person"].startswith("person.")):
+        raise g.VerzeichnisFehler("person_unbekannt")
+    person.ha_person = msg["ha_person"]
+    p.auto.neu_lesen(person)
+    p.geaendert()
+    conn.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
+        probatio.Required("type"): "portier/auto/einstellungen",
+        probatio.Optional("aktiv"): bool,
+        probatio.Optional("testmodus"): bool,
+        probatio.Optional("aktion"): probatio.In(u.AKTIONEN),
+        probatio.Optional("schwelle"): probatio.All(
+            int, probatio.Range(min=u.SCHWELLE_MIN, max=u.SCHWELLE_MAX)
+        ),
+        probatio.Optional("abwesend"): probatio.All(
+            int, probatio.Range(min=u.ABWESEND_MIN, max=u.ABWESEND_MAX)
+        ),
+    }
+)
+@websocket_api.require_admin
+@websocket_api.async_response
+@_mit_portier
+async def ws_auto_einstellungen(
+    hass: HomeAssistant,
+    conn: websocket_api.ActiveConnection,
+    msg: dict[str, Any],
+    p: PortierCoordinator,
+) -> None:
+    p.auto.einstellen({k: v for k, v in msg.items() if k not in ("id", "type")})
+    p.geaendert()
+    conn.send_result(msg["id"])
+
+
+@websocket_api.websocket_command(
+    {
         probatio.Required("type"): "portier/anlernen/start",
         probatio.Required("person_id"): str,
         probatio.Required("finger"): probatio.In(g.FINGER),
@@ -502,6 +585,9 @@ def async_register(hass: HomeAssistant) -> None:
         ws_finger_loeschen,
         ws_finger_aktion,
         ws_nuki,
+        ws_auto_geraet,
+        ws_auto_bewohner,
+        ws_auto_einstellungen,
         ws_anlernen_start,
         ws_anlernen_abbrechen,
         ws_einstellungen,

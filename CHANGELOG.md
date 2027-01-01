@@ -1,5 +1,15 @@
 # Änderungen
 
+## 0.15.0 – 01.01.2027
+
+- Neu: Auto-Unlock. Portier macht auf, wenn jemand heimkommt und sein iPhone oder seine Apple Watch an der Tür ist. Ab Werk ist es aus, einschalten unter Sicherheit.
+- Nach dem Einschalten läuft zuerst der Testmodus: Es kommt nur die Nachricht „Jetzt würde ich aufmachen“, die Tür bleibt zu.
+- iPhone und Apple Watch koppelst du einmal unter Personen bei der jeweiligen Person.
+- Geöffnet wird nur nach echter Abwesenheit, einmal je Heimkehr, und nicht mehr, wenn die Tür schon anders geöffnet wurde, etwa mit dem Finger. Ein Handy im Flur öffnet nicht.
+- Unter Sicherheit stehen die aktuelle Signalstärke und die letzten Ergebnisse, auch warum nicht geöffnet wurde.
+- Dafür ist die neue ESPHome-Datei nötig. Ohne sie bleibt alles wie bisher.
+- Behoben: In der Diagnose-Datei standen bei der Anwesenheit die Namen der Bewohner.
+
 ## 0.14.0 – 01.01.2027
 
 - Neu: Jeder Finger kann etwas anderes auslösen: den Türsummer oder das Nuki (aufschließen und Tür öffnen, nur aufschließen, abschließen). Einstellen unter Personen → Person → Finger, direkt nach dem Anlernen oder beim Zuordnen. Gespeichert ist es am Tür-ESP und gilt auch ohne Home Assistant.

@@ -13,6 +13,7 @@ from typing import Any
 import uuid
 
 from .anlage import ANLAGE_AKTIONEN, AnlageDaten
+from .autounlock import AutoDaten
 
 # Finger in der Reihenfolge, in der das Panel sie zeichnet: linke Hand vom kleinen Finger
 # zum Daumen, rechte Hand vom Daumen zum kleinen Finger.
@@ -39,6 +40,7 @@ SCHLOSS = "schloss"  # das Türschloss (Nuki) hat entriegelt, geöffnet, verrieg
 TUER = "tuer"  # der Türkontakt meldet: Tür geöffnet
 POST = "post"  # Briefkasten geöffnet: Post ist da
 ANLAGE = "anlage"  # Alarmanlage: scharf, unscharf, Bewegung gemeldet, Alarm
+AUTO = "auto"  # Auto-Unlock: hätte im Testmodus geöffnet oder konnte nicht öffnen
 ARTEN: tuple[str, ...] = (
     ZUGANG,
     UNBEKANNT,
@@ -49,6 +51,7 @@ ARTEN: tuple[str, ...] = (
     TUER,
     POST,
     ANLAGE,
+    AUTO,
 )
 POST_SPERRE = timedelta(minutes=10)  # so lange nach „Post ist da“ zählt der Briefkasten nicht
 
@@ -84,6 +87,7 @@ AKTIONEN: dict[str, tuple[str | None, ...]] = {
     ZUGANG: (None, ENTRIEGELT, GEOEFFNET),
     SCHLOSS: SCHLOSS_AKTIONEN,
     ANLAGE: ANLAGE_AKTIONEN,
+    AUTO: (None, GESCHEITERT),
 }
 OEFFNENDE_AKTIONEN: tuple[str, ...] = (ENTRIEGELT, GEOEFFNET)
 
@@ -91,6 +95,7 @@ OEFFNENDE_AKTIONEN: tuple[str, ...] = (ENTRIEGELT, GEOEFFNET)
 QUELLE_HA = "ha"  # über Home Assistant (Portier, App, Dashboard) von einem Benutzer
 QUELLE_SCHLOSS = "schloss"  # am Schloss selbst: Nuki-App, Auto-Unlock, Keypad, Drehknauf
 QUELLE_FINGER = "finger"  # ein Finger am Sensor, der ESP bedient das Nuki selbst
+QUELLE_AUTO = "auto"  # Auto-Unlock von Portier
 
 # Zustände einer HA-Entität `lock` -> Aktion im Protokoll
 SCHLOSS_ZUSTAENDE: dict[str, str] = {
@@ -170,7 +175,11 @@ class Person:
     id: str
     name: str
     finger: dict[str, int] = field(default_factory=dict)
-    gueltig_bis: str | None = None  # ISO-Datum; danach werden die Finger gelöscht
+    gueltig_bis: str | None = None  # ISO-Datum; danach werden Finger und Geräte gelöscht
+    # Auto-Unlock: Gerät (iphone, watch) -> Platz am ESP, dazu die Person in Home Assistant für
+    # die Ortung (None: die mit demselben Namen)
+    geraete: dict[str, int] = field(default_factory=dict)
+    ha_person: str | None = None
 
     def abgelaufen(self, heute: date) -> bool:
         return self.gueltig_bis is not None and date.fromisoformat(self.gueltig_bis) < heute
@@ -248,6 +257,7 @@ class Verzeichnis:
     altbestand: int = 0  # so viele Finger waren beim Einrichten schon im Sensor
     einstellungen: Einstellungen = field(default_factory=Einstellungen)
     anlage: AnlageDaten = field(default_factory=AnlageDaten)
+    auto: AutoDaten = field(default_factory=AutoDaten)
 
     # --- Personen -------------------------------------------------------------------
 
@@ -367,7 +377,9 @@ class Verzeichnis:
         raise VerzeichnisFehler("sensor_voll")
 
     def abgelaufene(self, heute: date) -> list[Person]:
-        return [p for p in self.personen.values() if p.abgelaufen(heute) and p.finger]
+        return [
+            p for p in self.personen.values() if p.abgelaufen(heute) and (p.finger or p.geraete)
+        ]
 
     # --- Protokoll ------------------------------------------------------------------
 
@@ -649,6 +661,7 @@ class Verzeichnis:
             "altbestand": self.altbestand,
             "einstellungen": asdict(self.einstellungen),
             "anlage": asdict(self.anlage),
+            "auto": asdict(self.auto),
         }
 
     @classmethod
@@ -661,6 +674,7 @@ class Verzeichnis:
             altbestand=daten.get("altbestand", 0),
             einstellungen=Einstellungen(**daten.get("einstellungen", {})),
             anlage=AnlageDaten(**daten.get("anlage", {})),
+            auto=AutoDaten(**daten.get("auto", {})),
         )
 
 

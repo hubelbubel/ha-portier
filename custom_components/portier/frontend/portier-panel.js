@@ -2,8 +2,8 @@
 // Ohne Build-Schritt: ein Web Component, Daten über die Websocket-Befehle `portier/*`.
 
 import {
-  FINGER_AKTIONEN, FINGER_NAMEN, HAND, anlageBanner, anlageZustand, anlernWahl, anwesenheitText, bandProzent, beschreibung, datumKurz, dauerText, direktlink, fingerAktion, fingerAktionKurz, fotoZeit, geoeffnetNach, geradeGeklingelt, geraeteName,
-  grossAnfang, gruppieren, initialen, liveKameras, nachBereich, nukiZustand, oeffnet, restSekunden, schlossZustand, speicherStand, tagesZahlen, tuerNach, tuerZustand, uhrzeit,
+  FINGER_AKTIONEN, FINGER_NAMEN, GERAETE, HAND, anDerTuer, anlageBanner, anlageZustand, anlernWahl, anwesenheitText, autoErgebnis, bandProzent, beschreibung, datumKurz, dauerText, direktlink, fingerAktion, fingerAktionKurz, fotoZeit, geoeffnetNach, geradeGeklingelt, geraeteName,
+  grossAnfang, gruppieren, initialen, liveKameras, nachBereich, nukiZustand, oeffnet, restSekunden, schlossZustand, speicherStand, tagName, tagesZahlen, tuerNach, tuerZustand, uhrzeit,
   vereinen, zahlenText, zusammenfassen,
 } from "./logik.js";
 import { BRUECKE, TOKENS } from "./design.js";
@@ -510,6 +510,7 @@ class PortierPanel extends HTMLElement {
   _fehler(err) {
     const texte = {
       nicht_eingerichtet: "Portier ist nicht eingerichtet.",
+      handys_voll: "Am ESP sind alle 6 Plätze für Geräte belegt.",
       sensor_voll: "Im Sensor ist kein Platz mehr frei.",
       finger_belegt: "Dieser Finger ist bei der Person schon angelernt.",
       finger_unbekannt: "Dieser Finger gehört keiner Person mehr.",
@@ -639,8 +640,8 @@ class PortierPanel extends HTMLElement {
     const unter = tuerOffen + (zustand.unter || (letzter ? `Zuletzt <b>${uhrzeit(letzter.zeit)}</b> · ${esc(letzter.person || letzter.wer || "Finger " + letzter.finger_id)}` : "Noch kein Zugang"));
     const zahlen = tagesZahlen(s.ereignisse);
     const heute = s.ereignisse.filter((e) => new Date(e.zeit).toDateString() === new Date().toDateString() &&
-      (e.art !== "schloss" || oeffnet(e) || e.aktion === "blockiert") && (e.art !== "tuer" || e.bewertung === "einbruch") && (e.art !== "anlage" || ["alarm", "bewegung"].includes(e.aktion)));
-    const farbe = { zugang: "var(--ds-ok)", unbekannt: "var(--ds-error)", abgelehnt: "var(--ds-error)", sperre: "var(--ds-error)", schloss: "var(--ds-gold)", tuer: "var(--ds-error)", anlage: "var(--ds-error)" };
+      (e.art !== "schloss" || oeffnet(e) || e.aktion === "blockiert") && (e.art !== "tuer" || e.bewertung === "einbruch") && (e.art !== "anlage" || ["alarm", "bewegung"].includes(e.aktion)) && !(e.art === "auto" && e.testbetrieb));
+    const farbe = { zugang: "var(--ds-ok)", unbekannt: "var(--ds-error)", abgelehnt: "var(--ds-error)", sperre: "var(--ds-error)", schloss: "var(--ds-gold)", tuer: "var(--ds-error)", anlage: "var(--ds-error)", auto: "var(--ds-error)" };
     const jetzt = bandProzent(new Date().toISOString());
     let html = `${this._anlageKarte()}<section class="karte geraet" aria-label="Haustür">
       <div><div class="name">Haustür</div><div class="zustand ${ton}"><span class="punkt-z"></span>${zustand.titel}</div>
@@ -854,6 +855,7 @@ class PortierPanel extends HTMLElement {
         <select data-aktion="aufbewahrung" aria-label="Aufbewahrung" ${this._admin ? "" : "disabled"}>${tage.map((t) => `<option value="${t}" ${s.einstellungen.aufbewahrung_tage === t ? "selected" : ""}>${t} Tage</option>`).join("")}</select></div>` : ""}
     </section>`;
     html += this._nukiAmEsp() + this._speicherKarte();
+    html += this._autoUnlock();
     html += this._anlageSicherheit();
     html += this._summer();
     html += this._oeffnenDuerfen();
@@ -899,6 +901,90 @@ class PortierPanel extends HTMLElement {
     return `${html}</section>`;
   }
 
+  // Auto-Unlock: öffnen, wenn jemand heimkommt und sein Handy oder seine Uhr an der Tür ist
+  _autoUnlock() {
+    const s = this._stand;
+    const a = s.auto;
+    if (!a) {
+      return this._admin && s.nuki ? `<section class="karte abschnitt" aria-label="Auto-Unlock"><h3>Auto-Unlock</h3>
+        <p class="leise" style="margin:4px 0 0;font-size:13px;line-height:1.4">Portier kann iPhone und Apple Watch an der Tür erkennen und beim Heimkommen aufmachen. Dafür die ESPHome-Datei ab Portier 0.15.0 flashen.</p></section>` : "";
+    }
+    if (!a.aktiv && !this._admin) return "";
+    const aus = this._admin ? "" : "disabled";
+    const wahl = (name, text, feld, werte) => `<div class="zeile lang"><span><span style="display:block">${name}</span><span class="leise" style="display:block;font-size:12px;line-height:1.4">${text}</span></span>
+      <select data-auto="${feld}" aria-label="${name}" ${aus}>${werte.map(([w, n]) => `<option value="${w}" ${w === a[feld] ? "selected" : ""}>${n}</option>`).join("")}</select></div>`;
+    const mit = (werte, jetzt) => [...new Set([...werte, jetzt])].sort((x, y) => x - y);
+    let html = `<section class="karte zeilen" style="margin-top:10px" aria-label="Auto-Unlock">
+      ${this._schalterZeile("aktiv", "Auto-Unlock", "Macht auf, wenn jemand heimkommt und sein iPhone oder seine Apple Watch an der Tür ist.", a.aktiv, "auto")}`;
+    if (!a.aktiv) return `${html}</section>`;
+    const probleme = [];
+    const mitGeraet = s.personen.filter((p) => a.personen[p.id]);
+    if (!mitGeraet.length) probleme.push("Noch kein Gerät gekoppelt. Das geht unter Personen bei der jeweiligen Person.");
+    for (const p of mitGeraet) {
+      const lage = a.personen[p.id];
+      if (!lage.bewohner) probleme.push(`${p.name}: Unter Personen die Person in Home Assistant wählen, sonst fehlt die Ortung.`);
+      else if (!lage.ortung) probleme.push(`${p.name}: Die Person in Home Assistant hat kein Handy für die Ortung.`);
+      if (lage.fehlt.length) probleme.push(`${p.name}: Der ESP kennt ${lage.fehlt.map((g) => GERAETE[g].name).join(" und ")} nicht mehr, bitte neu koppeln.`);
+    }
+    if (a.testmodus && !s.einstellungen.benachrichtigen.length) probleme.push("Für die Testnachrichten unten bei Benachrichtigungen ein Handy wählen.");
+    html += `${this._schalterZeile("testmodus", "Testmodus", "Es kommt nur die Nachricht „Jetzt würde ich aufmachen“, die Tür bleibt zu.", a.testmodus, "auto")}
+      ${wahl("Was tun?", "Öffnen zieht auch die Falle, die Tür springt auf", "aktion", [["oeffnen", "Öffnen"], ["aufschliessen", "Nur aufschließen"]])}
+      ${wahl("Ab welcher Signalstärke", "Näher an 0 heißt: näher an der Tür", "schwelle", mit([-50, -55, -60, -65, -70, -75, -80, -85], a.schwelle).reverse().map((x) => [x, `−${-x} dBm`]))}
+      ${wahl("Mindestens weg gewesen", "Kürzere Wege zählen nicht als Heimkommen", "abwesend", mit([3, 5, 10, 15, 30, 60], a.abwesend).map((x) => [x, `${x} min`]))}
+      <p class="leise" data-handy-signal style="margin:0;padding:12px 0;font-size:13px;line-height:1.4">${esc(this._handySignal())}</p>
+      ${probleme.map((p) => `<p role="alert" style="margin:0;padding:0 0 12px;font-size:13px;line-height:1.4;color:var(--ds-error)">${esc(p)}</p>`).join("")}</section>`;
+    if (a.letzte.length) {
+      html += `<section class="karte zeilen" style="margin-top:10px" aria-label="Letzte Heimkehr">${a.letzte.slice(0, 5).map((e) =>
+        `<div class="zeile lang"><span><span style="display:block">${esc(e.person || "Gelöschte Person")}</span><span class="leise" style="display:block;font-size:12px;line-height:1.4">${autoErgebnis(e.ergebnis, e.signal, e.test)}</span></span><span class="wert mono">${tagName(e.zeit)} ${uhrzeit(e.zeit)}</span></div>`).join("")}</section>`;
+    }
+    return html;
+  }
+
+  _handySignal() {
+    return anDerTuer(this._stand.personen, this._zustand("handy_signal")?.state);
+  }
+
+  // Geräte einer Person für Auto-Unlock
+  _personGeraete(p) {
+    const a = this._stand.auto;
+    if (!a || (!this._admin && !Object.keys(p.geraete).length)) return "";
+    const lage = a.personen[p.id];
+    const zeile = ([id, { name }]) => {
+      const da = id in p.geraete;
+      const fehlt = lage?.fehlt.includes(id);
+      const knopf = !this._admin ? `<span class="wert">${da ? "Gekoppelt" : "–"}</span>`
+        : da && !fehlt ? `<button class="chip" data-aktion="geraet-loeschen" data-wert="${id}" aria-label="${name} entfernen">Entfernen</button>`
+          : `<button class="chip" data-aktion="geraet-koppeln" data-wert="${id}" aria-label="${name} koppeln">Koppeln</button>`;
+      return `<div class="zeile"><span><span style="display:block">${name}</span><span class="leise" style="display:block;font-size:12px">${fehlt ? "Am ESP nicht mehr bekannt" : da ? "Gekoppelt" : "Nicht gekoppelt"}</span></span>${knopf}</div>`;
+    };
+    const wahl = `<div class="zeile lang"><span><span style="display:block">Ortung</span><span class="leise" style="display:block;font-size:12px;line-height:1.4">Person in Home Assistant, die zu Hause oder weg meldet</span></span>
+      <select data-aktion="bewohner" data-wert="${p.id}" aria-label="Person in Home Assistant" ${this._admin ? "" : "disabled"}><option value="">${p.ha_person ? "Nach dem Namen" : lage && !lage.bewohner ? "Bitte wählen" : "Nach dem Namen"}</option>${a.bewohner.map((b) =>
+        `<option value="${esc(b.entitaet)}" ${b.entitaet === p.ha_person ? "selected" : ""}>${esc(b.name)}</option>`).join("")}</select></div>`;
+    return `<section class="karte zeilen" style="margin-top:10px" aria-label="Auto-Unlock">
+      <div class="zeile"><h3>Auto-Unlock</h3><span class="wert">${a.aktiv ? (a.testmodus ? "Testmodus" : "An") : "Aus"}</span></div>
+      ${Object.entries(GERAETE).map(zeile).join("")}${Object.keys(p.geraete).length ? wahl : ""}</section>`;
+  }
+
+  _koppeln(s) {
+    const p = this._stand.personen.find((x) => x.id === s.person);
+    const lauf = this._stand.auto?.kopplung;
+    const status = lauf?.status || "laeuft";
+    const { name, schritte } = GERAETE[s.geraet];
+    const texte = {
+      laeuft: ["Warte auf das Gerät …", "Portier ist 2 Minuten lang sichtbar."],
+      fertig: ["Gekoppelt", `Portier erkennt das Gerät ab jetzt an der Tür. Den Eintrag „Portier“ kannst du auf dem Gerät wieder entfernen.`],
+      abgelaufen: ["Kein Gerät hat sich gemeldet", "Geh näher an die Tür und versuche es noch einmal."],
+      doppelt: ["Dieses Gerät ist schon gekoppelt", "Es gehört bereits zu einer Person. Dort zuerst entfernen."],
+      fehler: ["Hat nicht geklappt", "Steht „Portier“ schon in den Bluetooth-Einstellungen, dort entfernen und noch einmal versuchen."],
+    }[status];
+    return `<div class="kopf"><button class="ikon" data-aktion="koppeln-ende" aria-label="Schließen">${icon("zu")}</button><span style="flex:1;text-align:right;padding-right:12px;font-size:13px" class="leise">Gerät koppeln</span></div>
+      <div class="inhalt"><h1 class="titel" style="font-size:22px">${esc(p?.name || "")} · ${name}</h1>
+      <div class="mitte" style="margin-top:26px" role="status"><h2 class="stark" style="margin:0;font-size:24px;font-weight:600${["laeuft", "fertig"].includes(status) ? "" : ";color:var(--ds-error)"}">${texte[0]}</h2><p class="leise" style="margin:6px 0 0;font-size:15px;line-height:1.4">${texte[1]}</p></div>
+      ${status === "laeuft" ? `<section class="karte abschnitt" style="margin-top:24px"><ol style="margin:0;padding-left:20px;font-size:15px;line-height:1.6">${schritte.map((x) => `<li>${x}</li>`).join("")}</ol></section>` : ""}
+      <div style="margin-top:28px">${status === "laeuft" ? "" : status === "fertig" ? '<button class="knopf haupt" data-aktion="koppeln-ende">Fertig</button>'
+        : status === "doppelt" ? '<button class="knopf" data-aktion="koppeln-ende">Zurück</button>' : '<button class="knopf haupt" data-aktion="koppeln-nochmal">Nochmal</button>'}</div></div>`;
+  }
+
   // Arbeitsspeicher des ESP; die Zahlen ändern sich jede Minute und werden ohne neues Zeichnen gesetzt
   _speicher() {
     const roh = (r) => this._zustand(r)?.state;
@@ -917,6 +1003,8 @@ class PortierPanel extends HTMLElement {
   }
 
   _speicherZeigen() {
+    const handy = this.shadowRoot.querySelector("[data-handy-signal]");
+    if (handy && handy.textContent !== this._handySignal()) handy.textContent = this._handySignal();
     const felder = this.shadowRoot.querySelectorAll("[data-speicher]");
     const w = felder.length ? this._speicher() : null;
     if (!w) return;
@@ -1148,6 +1236,7 @@ class PortierPanel extends HTMLElement {
     else if (s.typ === "person-bearbeiten") html = this._personBearbeiten(s);
     else if (s.typ === "finger-anlernen") html = this._fingerAnlernen(s);
     else if (s.typ === "anlernen") html = this._anlernen(s);
+    else if (s.typ === "koppeln") html = this._koppeln(s);
     else if (s.typ === "zuordnen") html = this._zuordnen(s);
     else if (s.typ === "anlage") html = this._anlageEinrichten();
     else if (s.typ === "anlage-liste") html = this._anlageListe(s);
@@ -1172,7 +1261,7 @@ class PortierPanel extends HTMLElement {
     const hauptbild = bildId && n ? `${bildId}_${n}` : bildId;
     let html = `<div class="kopf">${this._zurueckKnopf(s.zurueckText || "Protokoll")}<span style="flex:1"></span>${this._admin ? `<button class="ikon" data-aktion="eintrag-loeschen" data-wert="${e.id}" aria-label="Eintrag löschen">${icon("muell", 20)}</button>` : ""}</div>
       <div class="inhalt">${e.art === "anlage" ? `<p class="unter mono">${datumKurz(e.zeit)} · ${uhrzeit(e.zeit)}</p>` : `<div class="foto">${hauptbild ? `<img data-bild="${hauptbild}" alt="Foto der Kamera">` : `<span>${this._stand.kamera ? "Kein Foto" : "Keine Kamera eingerichtet"}</span>`}
-        <span class="marke-o" style="left:14px;bottom:14px">${datumKurz(e.zeit)} · ${uhrzeit(e.zeit)}${fotoZeit(e.foto_zeiten, n) ? ` · ${fotoZeit(e.foto_zeiten, n)}` : ""}</span>${b.ton === "warn" ? `<span class="badge">${{ unbekannt: "Unbekannt", schloss: e.aktion === "gescheitert" ? "Fehlgeschlagen" : "Blockiert", sperre: "Gesperrt", tuer: "Ohne Zugang" }[e.art] || "Abgelehnt"}</span>` : ""}</div>`}
+        <span class="marke-o" style="left:14px;bottom:14px">${datumKurz(e.zeit)} · ${uhrzeit(e.zeit)}${fotoZeit(e.foto_zeiten, n) ? ` · ${fotoZeit(e.foto_zeiten, n)}` : ""}</span>${b.ton === "warn" ? `<span class="badge">${{ unbekannt: "Unbekannt", schloss: e.aktion === "gescheitert" ? "Fehlgeschlagen" : "Blockiert", sperre: "Gesperrt", tuer: "Ohne Zugang", auto: "Fehlgeschlagen" }[e.art] || "Abgelehnt"}</span>` : ""}</div>`}
       ${e.bilder > 1 ? `<div class="serie" role="group" aria-label="Fotoserie">${Array.from({ length: e.bilder }, (_, i) =>
         `<button class="${i === n ? "an" : ""}" data-aktion="serie" data-wert="${i}" aria-label="Foto ${i + 1}${fotoZeit(e.foto_zeiten, i) ? `, ${fotoZeit(e.foto_zeiten, i)}` : ""}" aria-pressed="${i === n}"><img data-bild="${bildId}${i ? `_${i}` : ""}" alt=""></button>`).join("")}</div>` : ""}
       <h1 class="titel" style="margin-top:20px;font-size:24px${b.ton === "warn" ? ";color:var(--ds-error)" : ""}">${esc(b.titel)}</h1><p class="unter" style="font-size:14px">${esc(b.unter)}${e.konfidenz ? ` · Übereinstimmung ${e.konfidenz}` : ""}</p>`;
@@ -1207,7 +1296,7 @@ class PortierPanel extends HTMLElement {
     const auswahl = s.finger || null;
     const angelernt = auswahl && auswahl in p.finger;
     let html = `<div class="kopf">${this._zurueckKnopf("Personen")}<span style="flex:1"></span>${this._admin ? `<button class="zurueck" data-aktion="bearbeiten" data-wert="${p.id}">Bearbeiten</button>` : ""}</div>
-      <div class="inhalt"><h1 class="titel">${esc(p.name)}</h1><p class="unter">${p.gueltig_bis ? `${p.abgelaufen ? "Abgelaufen am" : "Gültig bis"} ${datumKurz(p.gueltig_bis)} – danach löscht Portier die Finger aus dem Sensor.` : "Unbefristet"}</p>
+      <div class="inhalt"><h1 class="titel">${esc(p.name)}</h1><p class="unter">${p.gueltig_bis ? `${p.abgelaufen ? "Abgelaufen am" : "Gültig bis"} ${datumKurz(p.gueltig_bis)} – danach löscht Portier Finger und Geräte am ESP.` : "Unbefristet"}</p>
       <section class="karte abschnitt" style="margin-top:18px"><h3>Finger</h3><p class="leise" style="margin:4px 0 0;font-size:13px">${this._admin ? "Tippe auf einen Finger, um ihn anzulernen oder zu entfernen." : "Angelernte Finger"}</p>
         ${hand(p.finger, { auswahl, waehlbar: this._admin })}<div class="hand-legende"><span>linke Hand</span><span>rechte Hand</span></div></section>`;
     if (this._stand.nuki && Object.keys(p.finger).length) {
@@ -1222,6 +1311,7 @@ class PortierPanel extends HTMLElement {
           <button class="knopf gefahr" data-aktion="finger-entfernen" data-wert="${p.finger[auswahl]}">Aus dem Sensor löschen</button>`
           : this._anlernKnopf("Jetzt anlernen", true)}</section>`;
     }
+    html += this._personGeraete(p);
     return html + "</div>";
   }
 
@@ -1405,7 +1495,7 @@ class PortierPanel extends HTMLElement {
         await this._ws({ type: "portier/finger/loeschen", finger_id: Number(wert) });
         this._oeffnen(s?.typ === "person" ? { ...s, finger: null } : null); this._melden("Finger gelöscht."); break;
       case "person-loeschen":
-        if (!confirm("Person löschen? Ihre Finger werden auch aus dem Sensor gelöscht. Sollen sie weiter öffnen, vorher die Zuordnung der Finger lösen.")) return;
+        if (!confirm("Person löschen? Ihre Finger und Geräte werden auch am ESP gelöscht. Sollen sie weiter öffnen, vorher die Zuordnung der Finger lösen.")) return;
         await this._ws({ type: "portier/person/loeschen", person_id: wert });
         this._oeffnen(null); break;
       case "anlernen": {
@@ -1453,6 +1543,18 @@ class PortierPanel extends HTMLElement {
         if (wert === "entkoppeln" && !confirm("Nuki entkoppeln? Finger können es dann nicht mehr bedienen. Den Eintrag des ESP in der Nuki-App danach dort löschen.")) return;
         await this._ws({ type: "portier/nuki", befehl: wert });
         this._melden({ koppeln: "Jetzt die Taste am Schloss halten.", abbrechen: "Abgebrochen.", entkoppeln: "Wird entkoppelt …", verwenden: "Übernommen, Portier lädt neu …" }[wert]); break;
+      case "geraet-koppeln":
+        await this._ws({ type: "portier/auto/geraet", befehl: "koppeln", person_id: s.id, geraet: wert });
+        this._oeffnen({ typ: "koppeln", person: s.id, geraet: wert }); break;
+      case "koppeln-nochmal":
+        await this._ws({ type: "portier/auto/geraet", befehl: "koppeln", person_id: s.person, geraet: s.geraet }); break;
+      case "koppeln-ende":
+        await this._ws({ type: "portier/auto/geraet", befehl: "abbrechen" }).catch(() => {});
+        this._oeffnen({ typ: "person", id: s.person }); break;
+      case "geraet-loeschen":
+        if (!confirm(`${GERAETE[wert].name} entfernen? Auto-Unlock erkennt das Gerät danach nicht mehr.`)) return;
+        await this._ws({ type: "portier/auto/geraet", befehl: "loeschen", person_id: s.id, geraet: wert });
+        this._melden("Entfernt."); break;
       case "entsperren":
         await this._hass.callService("button", "press", { entity_id: this._stand.entitaeten.sperre_aufheben }); break;
       case "foto-bei": {
@@ -1465,8 +1567,15 @@ class PortierPanel extends HTMLElement {
   }
 
   async _aenderung(e) {
-    const { aktion, anlage, liste, wert } = e.target.dataset || {};
-    if (anlage) {
+    const { aktion, anlage, auto, liste, wert } = e.target.dataset || {};
+    if (auto) {
+      const neu = e.target.type === "checkbox" ? e.target.checked : auto === "aktion" ? e.target.value : Number(e.target.value);
+      if (auto === "testmodus" && !neu && !confirm("Testmodus beenden? Portier macht die Tür dann wirklich auf. Auto-Unlock in der Nuki-App vorher ausschalten.")) {
+        e.target.checked = true;
+        return;
+      }
+      await this._ws({ type: "portier/auto/einstellungen", [auto]: neu }).catch(() => this._zeichnen());
+    } else if (anlage) {
       const neu = e.target.type === "checkbox" ? e.target.checked : Number(e.target.value);
       await this._anlage({ [anlage]: neu }).catch(() => this._zeichnen());
     } else if (liste) {
@@ -1479,6 +1588,8 @@ class PortierPanel extends HTMLElement {
       e.target.disabled = true;
       await this._ws({ type: "portier/finger/aktion", finger_id: Number(wert), aktion: e.target.value }).then(() => this._melden("Am ESP gespeichert."), () => {});
       await this._laden();
+    } else if (aktion === "bewohner") {
+      await this._ws({ type: "portier/auto/bewohner", person_id: wert, ha_person: e.target.value || null });
     } else if (aktion === "summer-dauer") {
       await this._hass.callService("number", "set_value", { entity_id: this._stand.entitaeten.summer_dauer, value: Number(e.target.value) });
     } else if (aktion === "leise-dauer") {

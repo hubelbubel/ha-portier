@@ -121,6 +121,7 @@ EVENT_TYPEN: dict[str, T] = {
     "tuer": ("Tür geöffnet", "Door opened"),
     "post": ("Post", "Mail"),
     "anlage": ("Alarmanlage", "Alarm system"),
+    "auto": ("Auto-Unlock", "Auto unlock"),
 }
 EXCEPTIONS: dict[str, T] = {
     "esp_fehlt": (
@@ -142,6 +143,10 @@ EXCEPTIONS: dict[str, T] = {
     "nuki_fehlt": (
         "Der Tür-ESP hat noch keine Nuki-Funktionen. Flashe die ESPHome-Datei aus dem Repo.",
         "The door ESP has no Nuki functions yet. Flash the ESPHome file from the repository.",
+    ),
+    "handys_fehlen": (
+        "Der Tür-ESP kann noch keine Handys erkennen. Flashe die ESPHome-Datei ab Portier 0.15.0.",
+        "The door ESP cannot detect phones yet. Flash the ESPHome file from Portier 0.15.0 or later.",
     ),
     "finger_aktion_unbestaetigt": (
         "Der ESP hat die Änderung nicht bestätigt. Prüfe, ob er erreichbar ist.",

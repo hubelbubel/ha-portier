@@ -2,6 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  GERAETE, anDerTuer, autoErgebnis, handySignale,
   anlageBanner, anlageZustand, anlernWahl, bandProzent, beschreibung, direktlink, fingerAktion, fingerAktionKurz, geradeGeklingelt, geraeteName, gruppieren, liveKameras, nachBereich, nukiZustand, restSekunden, speicherStand, sprechHindernis, tagName, tagesZahlen, tuerZustand, vereinen, zahlenText, zusammenfassen,
 } from "../custom_components/portier/frontend/logik.js";
 
@@ -285,4 +286,24 @@ test("Arbeitsspeicher des ESP", () => {
   assert.deepEqual(speicherStand({ frei: "81920", tief: "51200", block: "40960" }), { frei: "80 KB", tief: "50 KB", block: "40 KB", knapp: false });
   assert.equal(speicherStand({ frei: "40960", tief: "10240" }).knapp, true);
   assert.equal(speicherStand({ frei: "unavailable" }), null);
+});
+
+test("Auto-Unlock: Signale vom ESP je Person", () => {
+  const personen = [{ name: "Alex", geraete: { iphone: 1, watch: 2 } }, { name: "Sam", geraete: { iphone: 3 } }, { name: "Gast", geraete: {} }];
+  assert.deepEqual(handySignale("1:-62 3:-80"), { 1: -62, 3: -80 });
+  assert.equal(handySignale("unavailable"), null);
+  assert.equal(anDerTuer(personen, "1:-70 2:-62 3:-80"), "Gerade zu sehen: Alex −62 dBm, Sam −80 dBm");
+  assert.equal(anDerTuer(personen, "keins"), "Gerade ist kein Gerät zu sehen.");
+  assert.equal(anDerTuer(personen, undefined), "Der ESP meldet gerade nichts.");
+});
+
+test("Auto-Unlock im Protokoll und in der Liste der Heimkehrer", () => {
+  assert.equal(beschreibung({ art: "auto", person: "Alex", testbetrieb: true }).titel, "Test: Alex");
+  assert.equal(autoErgebnis("aufmachen", -60, true), "Test: Hätte aufgemacht (−60 dBm)");
+  assert.equal(beschreibung({ art: "auto", person: "Alex", aktion: "gescheitert" }).ton, "warn");
+  const echt = { id: "a", art: "schloss", quelle: "auto", wer: "Alex", aktion: "geoeffnet", zeit: "2027-01-01T12:00:00+01:00" };
+  assert.equal(beschreibung(echt).titel, "Alex");
+  assert.match(beschreibung(echt).unter, /^Auto-Unlock hat /);
+  assert.equal(autoErgebnis("zu_schwach", -78), "Nicht geöffnet, Signal zu schwach (−78 dBm)");
+  for (const { schritte } of Object.values(GERAETE)) assert.ok(schritte.some((x) => x.includes("„Portier“")));
 });

@@ -1,5 +1,21 @@
 # Änderungen
 
+## 0.15.3 – 02.01.2027
+
+Prüfung auf Sicherheit und Fehler:
+
+- Der Alarm kommt jetzt auch, wenn die Kamera abstürzt, der Speicher voll ist oder der Eintrag im Protokoll gerade gelöscht wird. Bisher konnte dann die Mitteilung ausbleiben.
+- Mitteilungen gehen an alle Handys gleichzeitig. Ein Handy, das nicht antwortet, hält die anderen nicht mehr auf.
+- Finger löschen wird geprüft: Bestätigt der Sensor das nicht, bleibt der Finger in der Liste und Portier sagt es. Bisher konnte ein gelöschter Finger unbemerkt weiter öffnen.
+- Dauert das Anlernen zu lange, bricht Portier es auch am Sensor ab.
+- Ist der Tür-ESP beim Scharfschalten nicht erreichbar, steht das in der Mitteilung und im Panel. Dann schaltet kein Finger die Anlage unscharf.
+- Wer den Summer mehrmals kurz hintereinander drückt, löst bei scharfer Anlage keinen Alarm mehr aus.
+- „Automatisch scharf“: Ein Aussetzer der Ortung schaltet nicht noch einmal scharf, wenn etwa eine Putzhilfe im Haus ist.
+- Die Bilder von vor dem Öffnen enden zuverlässig, sobald jemand zu Hause ist. Bisher fragte Portier die Kamera manchmal weiter ab.
+- In der Nacht der Zeitumstellung stimmen alle Fristen.
+- Ein gewähltes Handy, das beim Speichern gerade fehlt, bleibt gewählt.
+- ESPHome-Datei: Zweimal „Leise öffnen“ kurz hintereinander verkürzt nicht mehr das nächste Öffnen. Flashen eilt nicht.
+
 ## 0.15.2 – 01.01.2027
 
 - Der ESP horcht beim Verbinden jetzt ohne Pause nach dem Nuki statt nur die halbe Zeit. Das soll die Wartezeit nach dem Finger weiter verkürzen.

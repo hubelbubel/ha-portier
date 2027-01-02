@@ -118,7 +118,7 @@ class AutoUnlock:
                 if zustand is None or zustand.state in (STATE_UNKNOWN, STATE_UNAVAILABLE)
                 else zustand.state == STATE_HOME
             )
-            self.waechter.ort(person.id, zu_hause, dt_util.now())
+            self.waechter.ort(person.id, zu_hause, dt_util.utcnow())
 
     @callback
     def _signale_lesen(self) -> None:
@@ -126,7 +126,7 @@ class AutoUnlock:
         for person in self._personen():
             werte = [s for p in person.geraete.values() if (s := (gelesen or {}).get(p))]
             self.waechter.gesehen(
-                person.id, max(werte, default=None), gelesen is not None, dt_util.now()
+                person.id, max(werte, default=None), gelesen is not None, dt_util.utcnow()
             )
 
     @callback
@@ -155,7 +155,7 @@ class AutoUnlock:
         if eintrag.art in (g.ZUGANG, g.TUER) or (
             eintrag.art == g.SCHLOSS and eintrag.aktion in g.OEFFNENDE_AKTIONEN
         ):
-            self.waechter.geoeffnet(eintrag.person_id, dt_util.now())
+            self.waechter.geoeffnet(eintrag.person_id, dt_util.utcnow())
 
     @callback
     def neu_lesen(self, person: g.Person) -> None:
@@ -183,7 +183,7 @@ class AutoUnlock:
         if not self.daten.aktiv:
             return
         personen = {p.id: p for p in self._personen()}
-        for e in self.waechter.pruefen(personen, self.daten, self._schon_offen(), dt_util.now()):
+        for e in self.waechter.pruefen(personen, self.daten, self._schon_offen(), dt_util.utcnow()):
             self.letzte.appendleft(e)
             if e.ergebnis == u.AUFMACHEN:
                 self._aufmachen(personen[e.person_id])

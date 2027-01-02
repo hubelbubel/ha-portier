@@ -35,6 +35,7 @@ class Esp:
     device_id: str
     ids: dict[str, str]
     aufrufe: dict[str, list[ServiceCall]] = field(default_factory=dict)
+    loescht: bool = True  # meldet nach dem Löschen einen Finger weniger
 
     def setzen(self, hass: HomeAssistant, rolle: str, zustand: str, **attrs: Any) -> None:
         hass.states.async_set(self.ids[rolle], zustand, attrs)
@@ -70,8 +71,17 @@ async def esp(hass: HomeAssistant) -> Esp:
         ids[rolle] = eintrag.entity_id
         hass.states.async_set(eintrag.entity_id, zustand)
     ergebnis = Esp(geraet.id, ids)
-    for aktion in ("enroll", "cancel_enroll", "delete", "oeffnen"):
+    for aktion in ("enroll", "cancel_enroll", "oeffnen"):
         ergebnis.aufrufe[aktion] = async_mock_service(hass, "esphome", f"{KNOTEN}_{aktion}")
+    ergebnis.aufrufe["delete"] = []
+
+    async def loeschen(call: ServiceCall) -> None:
+        ergebnis.aufrufe["delete"].append(call)
+        if ergebnis.loescht:
+            anzahl = int(hass.states.get(ids["anzahl"]).state)
+            hass.states.async_set(ids["anzahl"], str(max(0, anzahl - 1)))
+
+    hass.services.async_register("esphome", f"{KNOTEN}_delete", loeschen)
     ergebnis.aufrufe["switch"] = async_mock_service(hass, "switch", "turn_on")
     hass.states.async_set("camera.haustuer", "idle", {"friendly_name": "Haustür"})
     return ergebnis

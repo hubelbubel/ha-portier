@@ -14,7 +14,6 @@ from typing import Any
 from homeassistant.components.camera import async_get_image
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
-from homeassistant.exceptions import HomeAssistantError
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -36,6 +35,7 @@ class Vorlauf:
         self.dauer: float | None = None  # so lange brauchte das letzte Bild
         self._letztes: bytes | None = None
         self._lauf: asyncio.Task[None] | None = None
+        self._runde = 0  # zählt mit, damit ein abgebrochener Lauf sicher endet
 
     @property
     def laeuft(self) -> bool:
@@ -49,6 +49,7 @@ class Vorlauf:
                 self.hass, self._holen(), "portier Bilder vor dem Öffnen"
             )
         elif not an and self._lauf is not None:
+            self._runde += 1
             self._lauf.cancel()
             self._lauf = None
             self.bilder.clear()
@@ -67,13 +68,16 @@ class Vorlauf:
         return [(max(1, round(alter)), gewaehlt[alter]) for alter in sorted(gewaehlt, reverse=True)]
 
     async def _holen(self) -> None:
+        runde = self._runde
         while True:
             start = self.hass.loop.time()
             pause = PAUSE_FEHLER
             try:
                 bild = await async_get_image(self.hass, self.kamera, timeout=10)
-            except HomeAssistantError as err:
+            except Exception as err:  # fremde Kameras: Hier darf nichts die Bilder beenden
                 _LOGGER.debug("Kein Bild von %s: %s", self.kamera, err)
+                if runde != self._runde:
+                    return  # async_get_image verschluckt das Abbrechen und meldet einen Fehler
             else:
                 ende = self.hass.loop.time()
                 self.dauer = round(ende - start, 1)

@@ -122,6 +122,9 @@
     "handys_fehlen": {
       "message": "Der Tür-ESP kann noch keine Handys erkennen. Flashe die ESPHome-Datei ab Portier 0.15.0."
     },
+    "finger_nicht_geloescht": {
+      "message": "Der Sensor hat das Löschen nicht bestätigt, der Finger öffnet womöglich weiter. Bitte noch einmal versuchen. Bleibt es dabei, „Nur Zuordnung lösen“ wählen"
+    },
     "finger_aktion_unbestaetigt": {
       "message": "Der ESP hat die Änderung nicht bestätigt. Prüfe, ob er erreichbar ist."
     },

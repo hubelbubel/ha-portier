@@ -85,6 +85,7 @@ POST_SERIE = (0, 2)  # Sekunden: Fotos, wenn Post kommt (Bote noch am Briefkaste
 FINGER_WARTEN = 2.0  # Sekunden: so lange auf die Nummer des Fingers warten
 FINGER_FRISCH = timedelta(seconds=1)  # so alt darf die Meldung vor dem Event höchstens sein
 OEFFNEN_GUELTIG = timedelta(minutes=10)  # so lange öffnet der Knopf in der Benachrichtigung
+LOESCHEN_WARTEN = 5.0  # Sekunden: so lange darf der Sensor die neue Anzahl melden
 LOCK_OPEN = 1  # LockEntityFeature.OPEN: das Schloss kann die Falle ziehen
 
 # Befehle an das Schloss: Name im Panel -> (Aktion von `lock`, Aktion im Protokoll)
@@ -158,7 +159,9 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         self._ereignis_hoerer: list[Callable[[g.Ereignis], None]] = []
         self._anlern_frist: CALLBACK_TYPE | None = None
         self._summer_pruefung: CALLBACK_TYPE | None = None
+        self._summer_von: str | None = None  # HA-Benutzer, der ihn zuletzt gedrückt hat
         self._finger_wartet: tuple[str, str | None] | None = None  # Art und Aktion
+        self._loeschen_offen: dict[int, int] = {}  # Finger-ID -> Anzahl im Sensor davor
         self._nuki_finger: int | None = None  # wer das Nuki zuletzt bediente
         self._finger_frist: CALLBACK_TYPE | None = None
 
@@ -252,7 +255,9 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         )
         self.anlage.starten()
         # Beim Herunterfahren mitten im Alarm: Lampen zurückstellen, Sirene aus
-        self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, self.anlage.signale_beenden)
+        self._abmelden.append(
+            self.hass.bus.async_listen(EVENT_HOMEASSISTANT_STOP, self.anlage.signale_beenden)
+        )
         if self.ausloeser:
             self._abmelden.append(
                 async_track_state_change_event(self.hass, self.ausloeser, self._bei_regung)
@@ -296,6 +301,13 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             return int(float(zustand.state))
         except ValueError:
             return None
+
+    def esp_da(self) -> bool:
+        """Meldet sich der Tür-ESP? Ohne ihn schaltet kein Finger die Anlage unscharf."""
+        if self.esp is None:
+            return True
+        zustand = self.hass.states.get(self.esp.entitaeten["scan"])
+        return zustand is not None and zustand.state != STATE_UNAVAILABLE
 
     @property
     def kapazitaet(self) -> int:
@@ -355,7 +367,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             return
         if aktion is not None:
             # Was das Schloss gleich meldet, steht schon mit dem Finger im Protokoll
-            self.schloss_verfolger.befohlen(aktion, None, dt_util.now(), g.QUELLE_FINGER)
+            self.schloss_verfolger.befohlen(aktion, None, dt_util.utcnow(), g.QUELLE_FINGER)
         elif art not in (g.ZUGANG, g.ABGELEHNT):
             self.ereignis_eintragen(art)
             return
@@ -561,8 +573,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         nachlauf = einst.tuer_nachlauf
         # Ein langsames Foto zählt zur Wartezeit, damit der Alarm nicht noch später kommt
         await asyncio.sleep(max(0.0, start + nachlauf - self.hass.loop.time()))
-        if self.verzeichnis.finde(eintrag.id) is None:
-            return  # gelöscht; die Anlage löst dann über ihre eigene Frist aus
+        # Auch wenn der Eintrag inzwischen gelöscht ist: Der Alarm hängt nicht am Protokoll
         zeit = datetime.fromisoformat(eintrag.zeit) + timedelta(seconds=nachlauf)
         self.verzeichnis.tuer_nachpruefen(
             eintrag,
@@ -590,7 +601,11 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
                 pfad.parent.mkdir(parents=True, exist_ok=True)
                 pfad.write_bytes(inhalt)
 
-        await self.hass.async_add_executor_job(schreiben)
+        try:
+            await self.hass.async_add_executor_job(schreiben)
+        except OSError as err:
+            _LOGGER.warning("Bilder von vor dem Öffnen nicht gespeichert: %s", err)
+            return
         eintrag.bild, eintrag.bilder, eintrag.foto_zeiten = True, len(zeiten), zeiten
         self.geaendert()
 
@@ -686,7 +701,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             (z := self.hass.states.get(e)) is not None and z.state == "on" for e in self.ausloeser
         ):
             return True
-        grenze = dt_util.now() - timedelta(seconds=SCHLOSS_BEWEGUNG_VORHER)
+        grenze = dt_util.utcnow() - timedelta(seconds=SCHLOSS_BEWEGUNG_VORHER)
         return self._regung_zuletzt is not None and self._regung_zuletzt >= grenze
 
     async def _schloss_fotos(self, eintrag: g.Ereignis) -> None:
@@ -718,7 +733,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         neu, alt = event.data["new_state"], event.data["old_state"]
         if neu is None or neu.state != "on" or (alt is not None and alt.state == "on"):
             return
-        self._regung_zuletzt = dt_util.now()
+        self._regung_zuletzt = dt_util.utcnow()
         for warten in self._regung_warten:
             warten.set()
 
@@ -732,19 +747,23 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         return True
 
     async def _foto_speichern(self, eintrag: g.Ereignis, nummer: int, kamera: str) -> bool:
-        try:
-            bild = await async_get_image(self.hass, kamera, timeout=10)
-        except HomeAssistantError as err:
-            _LOGGER.warning("Kein Foto von %s: %s", kamera, err)
-            return False
+        """Ob es gelungen ist. Wirft nie: Am Foto hängen Nachricht und Alarm."""
         pfad = self.bildpfad(eintrag.id, nummer)
 
-        def schreiben() -> None:
+        def schreiben(inhalt: bytes) -> None:
             pfad.parent.mkdir(parents=True, exist_ok=True)
-            pfad.write_bytes(bild.content)
+            pfad.write_bytes(inhalt)
 
-        await self.hass.async_add_executor_job(schreiben)
-        return self.verzeichnis.finde(eintrag.id) is not None
+        try:
+            bild = await async_get_image(self.hass, kamera, timeout=10)
+            await self.hass.async_add_executor_job(schreiben, bild.content)
+            if self.verzeichnis.finde(eintrag.id) is None:  # inzwischen gelöscht
+                await self.hass.async_add_executor_job(pfad.unlink, True)
+                return False
+        except Exception as err:  # fremde Kamera-Integration, volle Festplatte …
+            _LOGGER.warning("Kein Foto von %s: %s", kamera, err)
+            return False
+        return True
 
     # --- Benachrichtigungen ---------------------------------------------------------
 
@@ -971,9 +990,8 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         verfuegbar = self.notify_dienste()
         if alarm and self.alarm_ohne_empfaenger():
             _LOGGER.warning("%s Aber kein gewähltes Handy ist erreichbar", titel)
-        for dienst in einst.benachrichtigen:
-            if dienst not in verfuegbar:
-                continue
+
+        async def senden(dienst: str) -> None:
             try:
                 await self.hass.services.async_call(
                     "notify",
@@ -985,8 +1003,11 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
                     },
                     blocking=True,
                 )
-            except HomeAssistantError as err:
+            except Exception as err:  # ein Handy darf die anderen nicht mitreißen
                 _LOGGER.warning("Benachrichtigung über %s fehlgeschlagen: %s", dienst, err)
+
+        # Gleichzeitig: Antwortet der Push-Dienst für ein Handy nicht, warten die anderen nicht mit
+        await asyncio.gather(*(senden(d) for d in einst.benachrichtigen if d in verfuegbar))
 
     async def _bei_aktion(self, event: Event) -> None:
         """Knopf „Tür öffnen“ in der Benachrichtigung."""
@@ -1045,10 +1066,14 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         neu, alt = event.data["new_state"], event.data["old_state"]
         if neu is None or alt is None or neu.state != "on" or alt.state != "off":
             return
-        seit = dt_util.now() - timedelta(seconds=SUMMER_PRUEFEN + 5)
-        user_id = neu.context.user_id
+        self._summer_von = neu.context.user_id or self._summer_von
+        if self._summer_pruefung:
+            return  # mehrmals gedrückt: Die Prüfung nicht aufschieben, darauf wartet der Alarm
+        seit = dt_util.utcnow() - timedelta(seconds=SUMMER_PRUEFEN + 5)
 
         async def pruefen(_jetzt: Any) -> None:
+            self._summer_pruefung = None
+            user_id, self._summer_von = self._summer_von, None
             if self.verzeichnis.zugang_per_finger_seit(seit):
                 return
             wer = None
@@ -1056,8 +1081,6 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
                 wer = user.name
             self.ereignis_eintragen(g.ZUGANG, quelle="ha", wer=wer)
 
-        if self._summer_pruefung:
-            self._summer_pruefung()
         self._summer_pruefung = async_call_later(self.hass, SUMMER_PRUEFEN, pruefen)
 
     # --- Türschloss -----------------------------------------------------------------
@@ -1069,7 +1092,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         # Erst den Zustand einordnen (Reihenfolge der Änderungen), dann den Namen suchen
         user_id = neu.context.user_id
         aenderung = self.schloss_verfolger.zustand(
-            neu.state, dt_util.now(), user_id, neu.attributes.get("changed_by")
+            neu.state, dt_util.utcnow(), user_id, neu.attributes.get("changed_by")
         )
         if aenderung is None or aenderung.quelle == g.QUELLE_FINGER:
             return  # den Finger hat schon der ESP gemeldet
@@ -1102,15 +1125,15 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         """Ohne Prüfung, wer darf: für `schloss_befehl` und Auto-Unlock."""
         dienst, aktion = SCHLOSS_BEFEHLE[befehl]
         if self.demo_schloss:
-            self.schloss_verfolger.befohlen(aktion, wer or "Demo", dt_util.now(), quelle)
+            self.schloss_verfolger.befohlen(aktion, wer or "Demo", dt_util.utcnow(), quelle)
             self.demo_schloss = DEMO_ZUSTAND[befehl]
-            if aenderung := self.schloss_verfolger.zustand(self.demo_schloss, dt_util.now()):
+            if aenderung := self.schloss_verfolger.zustand(self.demo_schloss, dt_util.utcnow()):
                 self.ereignis_eintragen(
                     g.SCHLOSS, quelle=aenderung.quelle, wer=aenderung.wer, aktion=aenderung.aktion
                 )
             if befehl == "oeffnen":
                 self.demo_schloss = "unlocked"
-                self.schloss_verfolger.zustand(self.demo_schloss, dt_util.now())
+                self.schloss_verfolger.zustand(self.demo_schloss, dt_util.utcnow())
             self.geaendert()
             return
         if not self.schloss:
@@ -1119,7 +1142,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="schloss_ohne_oeffnen"
             )
-        self.schloss_verfolger.befohlen(aktion, wer, dt_util.now(), quelle)
+        self.schloss_verfolger.befohlen(aktion, wer, dt_util.utcnow(), quelle)
         try:
             await self.hass.services.async_call(
                 "lock", dienst, {"entity_id": self.schloss}, blocking=True, context=context
@@ -1131,10 +1154,13 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
     # --- Anlernen -------------------------------------------------------------------
 
     async def anlernen_starten(self, person_id: str, finger: str) -> Anlernen:
-        if self.verzeichnis.personen.get(person_id) is None:
+        person = self.verzeichnis.personen.get(person_id)
+        if person is None:
             raise g.VerzeichnisFehler("person_unbekannt")
         if finger not in g.FINGER:
             raise g.VerzeichnisFehler("finger_unbekannt")
+        if finger in person.finger:
+            raise g.VerzeichnisFehler("finger_belegt")
         finger_id = self.verzeichnis.naechste_freie_id(self.kapazitaet)
         await self.esp_aktion("enroll", {"finger_id": finger_id, "num_scans": ANLERN_SCANS})
         self.anlernen = Anlernen(person_id=person_id, finger=finger, finger_id=finger_id)
@@ -1167,15 +1193,31 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         if self.anlernen and self.anlernen.status == "laeuft":
             self.anlernen.status = "fehler"
             self.geaendert()
+            # Sonst lernte der Sensor später noch jemanden an, von dem Portier nichts weiß
+            self.config_entry.async_create_task(
+                self.hass, self._anlernen_stoppen(), f"{DOMAIN} Anlernen stoppen"
+            )
+
+    async def _anlernen_stoppen(self) -> None:
+        try:
+            await self.esp_aktion("cancel_enroll")
+        except HomeAssistantError as err:
+            _LOGGER.warning("Anlernen am ESP nicht abgebrochen: %s", err)
 
     @callback
     def _anlernen_fertig(self) -> None:
         assert self.anlernen is not None
-        self.verzeichnis.finger_zuordnen(
-            self.anlernen.finger_id, self.anlernen.person_id, self.anlernen.finger
-        )
-        self.anlernen.scans = self.anlernen.gesamt
-        self.anlernen.status = "fertig"
+        try:
+            self.verzeichnis.finger_zuordnen(
+                self.anlernen.finger_id, self.anlernen.person_id, self.anlernen.finger
+            )
+        except g.VerzeichnisFehler:
+            # Person inzwischen gelöscht: Der Finger öffnet trotzdem, also als „ohne Namen“ zeigen
+            self.verzeichnis.gesehen.add(self.anlernen.finger_id)
+            self.anlernen.status = "fehler"
+        else:
+            self.anlernen.scans = self.anlernen.gesamt
+            self.anlernen.status = "fertig"
         if self._anlern_frist:
             self._anlern_frist()
             self._anlern_frist = None
@@ -1200,9 +1242,28 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
 
     # --- Verwaltung -----------------------------------------------------------------
 
+    async def _aus_dem_sensor(self, finger_id: int) -> None:
+        """Finger im Sensor löschen und prüfen, dass er weg ist. Der ESP meldet keinen Fehler;
+        ohne Prüfung öffnete der Finger weiter, und Portier zeigte ihn nicht mehr."""
+        if self.demo:
+            return
+        vorher = self._loeschen_offen.get(finger_id, self._zahl("anzahl"))
+        await self.esp_aktion("delete", {"finger_id": finger_id})
+        if not vorher:
+            return  # meldet keine Anzahl oder ist schon leer
+        # Merken: Kommt die Bestätigung zu spät, zählt sie beim nächsten Versuch
+        self._loeschen_offen[finger_id] = vorher
+        frist = self.hass.loop.time() + LOESCHEN_WARTEN
+        while (anzahl := self._zahl("anzahl")) is None or anzahl >= vorher:
+            if self.hass.loop.time() >= frist:
+                raise HomeAssistantError(
+                    translation_domain=DOMAIN, translation_key="finger_nicht_geloescht"
+                )
+            await asyncio.sleep(0.1)
+        self._loeschen_offen.clear()  # die Anzahl gilt jetzt für alle neu
+
     async def finger_loeschen(self, finger_id: int) -> None:
-        if not self.demo:
-            await self.esp_aktion("delete", {"finger_id": finger_id})
+        await self._aus_dem_sensor(finger_id)
         self.verzeichnis.finger_entfernen(finger_id)
         self.geaendert()
 
@@ -1211,8 +1272,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         if person is None:
             raise g.VerzeichnisFehler("person_unbekannt")
         for finger_id in sorted(person.finger.values()):
-            if not self.demo:
-                await self.esp_aktion("delete", {"finger_id": finger_id})
+            await self.finger_loeschen(finger_id)
         await self.auto.alle_loeschen(person)
         self.verzeichnis.person_loeschen(person_id)
         self.geaendert()
@@ -1274,14 +1334,11 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         """Alte Fotos löschen und abgelaufene Gäste aus dem Sensor nehmen."""
         jetzt = dt_util.now()
         self._empfaenger_pruefen()
-        alt = self.verzeichnis.aufraeumen(jetzt)
-        await self._bilder_loeschen(alt)
         abgelaufen = self.verzeichnis.abgelaufene(jetzt.date())
         for person in abgelaufen:
             for finger_id in sorted(person.finger.values()):
                 try:
-                    if not self.demo:
-                        await self.esp_aktion("delete", {"finger_id": finger_id})
+                    await self._aus_dem_sensor(finger_id)
                 except HomeAssistantError as err:
                     _LOGGER.warning("Finger %s nicht gelöscht: %s", finger_id, err)
                     continue
@@ -1290,8 +1347,10 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
                 await self.auto.alle_loeschen(person)
             except HomeAssistantError as err:
                 _LOGGER.warning("Geräte für Auto-Unlock nicht gelöscht: %s", err)
+        alt = self.verzeichnis.aufraeumen(jetzt)
         if alt or abgelaufen:
             self.geaendert()
+        await self._bilder_loeschen(alt)
 
     # --- Für Panel und Diagnose -----------------------------------------------------
 

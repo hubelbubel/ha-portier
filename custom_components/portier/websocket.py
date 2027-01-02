@@ -439,7 +439,8 @@ async def ws_einstellungen(
     if "fotos_bei" in msg:
         e.fotos_bei = list(dict.fromkeys(msg["fotos_bei"]))
     if "benachrichtigen" in msg:
-        erlaubt = set(p.notify_dienste())
+        # Ein gewähltes Handy, das gerade fehlt (etwa kurz nach dem Start), bleibt gewählt
+        erlaubt = {*p.notify_dienste(), *e.benachrichtigen}
         e.benachrichtigen = [d for d in dict.fromkeys(msg["benachrichtigen"]) if d in erlaubt]
     if "benachrichtigen_bei" in msg:
         e.benachrichtigen_bei = list(dict.fromkeys(msg["benachrichtigen_bei"]))

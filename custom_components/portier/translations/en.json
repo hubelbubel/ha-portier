@@ -122,6 +122,9 @@
     "handys_fehlen": {
       "message": "The door ESP cannot detect phones yet. Flash the ESPHome file from Portier 0.15.0 or later."
     },
+    "finger_nicht_geloescht": {
+      "message": "The sensor did not confirm the deletion, so the finger may still open the door. Please try again. If it keeps failing, choose “Nur Zuordnung lösen”"
+    },
     "finger_aktion_unbestaetigt": {
       "message": "The ESP did not confirm the change. Check whether it is reachable."
     },

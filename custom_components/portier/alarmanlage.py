@@ -193,7 +193,7 @@ class Alarmanlage:
             self._frist = None
             dann()
 
-        self.bis = dt_util.now() + timedelta(seconds=sekunden)
+        self.bis = dt_util.utcnow() + timedelta(seconds=sekunden)
         self._frist = async_call_later(self.hass, sekunden, um)
 
     @callback
@@ -205,7 +205,7 @@ class Alarmanlage:
     def _pin_pruefen(self, pin: str | None) -> None:
         if self.daten.pin is None:
             return
-        jetzt = dt_util.now()
+        jetzt = dt_util.utcnow()
         if self.pin_sperre.gesperrt(jetzt):
             raise _fehler("pin_gesperrt")
         richtig = a.pin_stimmt(pin, self.daten.pin)
@@ -292,7 +292,11 @@ class Alarmanlage:
     @callback
     def anwesenheit_geaendert(self) -> None:
         """Nur der Wechsel zu „niemand da“ schaltet scharf. Wer danach mit dem Finger
-        unscharf schaltet, etwa eine Putzhilfe, bleibt unbehelligt."""
+        unscharf schaltet, etwa eine Putzhilfe, bleibt unbehelligt. Deshalb ist ein Aussetzer
+        der Ortung keine Heimkehr: Danach ginge das Haus sonst noch einmal als leer durch."""
+        orte = self.portier.anwesenheit().values()
+        if "unbekannt" in orte and "zu_hause" not in orte:
+            return
         vorher, self._leer = self._leer, self.portier.haus_leer()
         if not self._leer:
             self._automatik_loeschen()
@@ -318,8 +322,14 @@ class Alarmanlage:
         """Die Haustür ging auf. Ist die Anlage scharf, wartet sie auf Finger, Schloss oder PIN;
         ob es ein Alarm wird, sagt danach `tuer_bewertet`."""
         if self.zustand in (a.SCHARF, a.PRUEFT):
-            self._wechseln(a.PRUEFT, warten + PRUEFT_RESERVE, self._ausloesen)
+            self._wechseln(a.PRUEFT, warten + PRUEFT_RESERVE, self._ohne_bewertung)
         return self.ist_scharf
+
+    @callback
+    def _ohne_bewertung(self) -> None:
+        """Die Bewertung der Tür ist ausgeblieben, mit ihr auch die Nachricht."""
+        self.portier.ereignis_eintragen(g.ANLAGE, aktion=a.AN_ALARM, ort="Haustür")
+        self._ausloesen()
 
     @callback
     def tuer_bewertet(self, alarm: bool) -> None:
@@ -339,13 +349,13 @@ class Alarmanlage:
         if any(z.state in ROBOTER_UNTERWEGS for z in self.roboter()):
             return True
         zuletzt = self._roboter_zuletzt
-        return zuletzt is not None and dt_util.now() - zuletzt < ROBOTER_NACHLAUF
+        return zuletzt is not None and dt_util.utcnow() - zuletzt < ROBOTER_NACHLAUF
 
     @callback
     def _bei_roboter(self, event: Event[EventStateChangedData]) -> None:
         alt = event.data["old_state"]
         if alt is not None and alt.state in ROBOTER_UNTERWEGS:
-            self._roboter_zuletzt = dt_util.now()
+            self._roboter_zuletzt = dt_util.utcnow()
 
     @callback
     def _bei_bewegung(self, event: Event[EventStateChangedData]) -> None:
@@ -376,7 +386,7 @@ class Alarmanlage:
     def _bewegung(self, melder: str) -> None:
         eintrag = er.async_get(self.hass).async_get(melder)
         geraet = (eintrag.device_id if eintrag else None) or melder
-        aktion = self.bewegungen.bewegung(dt_util.now(), geraet)
+        aktion = self.bewegungen.bewegung(dt_util.utcnow(), geraet)
         if aktion is None:
             return
         self.portier.ereignis_eintragen(g.ANLAGE, aktion=aktion, ort=self._name(melder))
@@ -463,6 +473,8 @@ class Alarmanlage:
             zustand = self.hass.states.get(entity_id)
             if zustand is None or zustand.state in (STATE_UNAVAILABLE, STATE_UNKNOWN):
                 texte.append(f"{self._name(entity_id)} nicht erreichbar")
+        if not self.portier.esp_da():
+            texte.append("Fingerabdruck-ESP nicht erreichbar")
         return texte
 
     def stand(self) -> dict[str, Any]:

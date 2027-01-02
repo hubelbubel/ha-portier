@@ -88,7 +88,7 @@ api:
     - action: oeffnen
       variables: {dauer_ms: int}
       then:
-        - lambda: 'id(summer_einmal_ms) = clamp<int>(dauer_ms, 100, 5000);'
+        - lambda: 'if (!id(door_opener).state) id(summer_einmal_ms) = clamp<int>(dauer_ms, 100, 5000);'
         - switch.turn_on: door_opener
 
 ota:

@@ -6,8 +6,8 @@ welcher Person und welchem Finger gehört, weiß nur dieses Verzeichnis.
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
-from datetime import date, datetime, timedelta
+from dataclasses import asdict, dataclass, field, fields
+from datetime import UTC, date, datetime, timedelta
 import re
 from typing import Any
 import uuid
@@ -538,6 +538,9 @@ class Verzeichnis:
     def zugang_vor(self, zeit: datetime, fenster: timedelta = TUER_FENSTER) -> Ereignis | None:
         """Neuester Zugang (Finger, Summer über HA, Schloss entriegelt oder geöffnet) in
         `fenster` vor `zeit`."""
+        zeit = zeit.astimezone(
+            UTC
+        )  # sonst ist das Fenster bei der Zeitumstellung eine Stunde daneben
         grenze = zeit - fenster
         for e in self.ereignisse[:50]:
             e_zeit = datetime.fromisoformat(e.zeit)
@@ -638,7 +641,7 @@ class Verzeichnis:
         """Unbekannte Finger seit dem letzten Zugang oder der letzten Sperre, höchstens
         FEHLVERSUCH_FENSTER zurück (so zählt auch der ESP)."""
         anzahl = 0
-        grenze = jetzt - FEHLVERSUCH_FENSTER
+        grenze = jetzt.astimezone(UTC) - FEHLVERSUCH_FENSTER
         for eintrag in self.ereignisse:
             per_finger = (
                 eintrag.art == ZUGANG and eintrag.quelle is None
@@ -667,15 +670,22 @@ class Verzeichnis:
     @classmethod
     def aus_dict(cls, daten: dict[str, Any]) -> Verzeichnis:
         return cls(
-            personen={p["id"]: Person(**p) for p in daten.get("personen", [])},
-            ereignisse=[Ereignis(**e) for e in daten.get("ereignisse", [])],
+            personen={p["id"]: _lesen(Person, p) for p in daten.get("personen", [])},
+            ereignisse=[_lesen(Ereignis, e) for e in daten.get("ereignisse", [])],
             gesehen=set(daten.get("gesehen", [])),
-            abgeschnitten=[Ereignis(**e) for e in daten.get("abgeschnitten", [])],
+            abgeschnitten=[_lesen(Ereignis, e) for e in daten.get("abgeschnitten", [])],
             altbestand=daten.get("altbestand", 0),
-            einstellungen=Einstellungen(**daten.get("einstellungen", {})),
-            anlage=AnlageDaten(**daten.get("anlage", {})),
-            auto=AutoDaten(**daten.get("auto", {})),
+            einstellungen=_lesen(Einstellungen, daten.get("einstellungen", {})),
+            anlage=_lesen(AnlageDaten, daten.get("anlage", {})),
+            auto=_lesen(AutoDaten, daten.get("auto", {})),
         )
+
+
+def _lesen[T](klasse: type[T], daten: dict[str, Any]) -> T:
+    """Felder, die diese Version nicht kennt, übergehen: Nach dem Zurücksetzen auf eine ältere
+    Version startete Portier sonst gar nicht, und mit ihm fehlten alle Alarme."""
+    bekannt = {f.name for f in fields(klasse)}  # type: ignore[arg-type]
+    return klasse(**{k: v for k, v in daten.items() if k in bekannt})
 
 
 def _tag(e: Ereignis, jetzt: datetime) -> date:
@@ -738,7 +748,8 @@ def demo(jetzt: datetime) -> Verzeichnis:
     for tage, uhr, art, fid in eintraege:
         h, m = (int(x) for x in uhr.split(":"))
         zeit = (heute - timedelta(days=tage)).replace(hour=h, minute=m)
-        if zeit > jetzt:
+        # Frische Fehlversuche nicht: Sonst hinge die Demo kurz nach 08:00 von der Uhrzeit ab
+        if zeit > jetzt or (art == UNBEKANNT and jetzt - zeit <= 2 * FEHLVERSUCH_FENSTER):
             continue
         if fid == -1:
             v.ereignis(art, zeit, quelle="ha", wer="Sam")

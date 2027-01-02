@@ -148,6 +148,12 @@ EXCEPTIONS: dict[str, T] = {
         "Der Tür-ESP kann noch keine Handys erkennen. Flashe die ESPHome-Datei ab Portier 0.15.0.",
         "The door ESP cannot detect phones yet. Flash the ESPHome file from Portier 0.15.0 or later.",
     ),
+    "finger_nicht_geloescht": (
+        "Der Sensor hat das Löschen nicht bestätigt, der Finger öffnet womöglich weiter. Bitte "
+        "noch einmal versuchen. Bleibt es dabei, „Nur Zuordnung lösen“ wählen",
+        "The sensor did not confirm the deletion, so the finger may still open the door. Please "
+        "try again. If it keeps failing, choose “Nur Zuordnung lösen”",
+    ),
     "finger_aktion_unbestaetigt": (
         "Der ESP hat die Änderung nicht bestätigt. Prüfe, ob er erreichbar ist.",
         "The ESP did not confirm the change. Check whether it is reachable.",

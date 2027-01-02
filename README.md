@@ -103,6 +103,8 @@ Ob es mit deinem Schloss und deinem ESP zuverlässig läuft, musst du ausprobier
 
 Die Wahl steht am ESP und übersteht Neustarts und Updates. Portier zeigt nur, was der ESP meldet, und gibt einen Fehler aus, wenn er eine Änderung nicht innerhalb von 5 s bestätigt. Wird ein Finger gelöscht oder neu angelernt, gilt für diese Nummer wieder der Türsummer.
 
+Beim Löschen prüft Portier über „Door Fingerprint Count“, dass der Sensor danach einen Finger weniger hat. Bleibt das 5 s aus, bleibt der Finger in der Liste und es kommt eine Fehlermeldung, denn er öffnet womöglich noch. Abgelaufene Gäste versucht Portier stündlich erneut zu löschen.
+
 | Ring am Sensor | Bedeutung |
 |---|---|
 | blau, zweimal | erledigt |
@@ -425,4 +427,4 @@ Geschwärzt sind IP- und MAC-Adressen, Zugangsdaten, E-Mail-Adressen und Standor
 
 ## Stand
 
-Version 0.15.2.
+Version 0.15.3.

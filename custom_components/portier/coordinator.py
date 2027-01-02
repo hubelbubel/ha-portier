@@ -81,6 +81,7 @@ KLINGEL_FOTO_WARTEN = 2.0  # Sekunden: länger hält ein langsames Foto die Nach
 SUMMER_PRUEFEN = 3  # Sekunden: so lange auf ein Finger-Ereignis warten, bevor „über HA“ zählt
 ERSATZ_NUMMER = 9  # Dateinummer für das Foto der Sprechkamera, steht nicht im Protokoll
 AKTION_OEFFNEN = "PORTIER_OEFFNEN_"
+AUF_ZU = ("on", "off")
 POST_SERIE = (0, 2)  # Sekunden: Fotos, wenn Post kommt (Bote noch am Briefkasten)
 FINGER_WARTEN = 2.0  # Sekunden: so lange auf die Nummer des Fingers warten
 FINGER_FRISCH = timedelta(seconds=1)  # so alt darf die Meldung vor dem Event höchstens sein
@@ -142,6 +143,8 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         )
         self.nuki = EspNuki(hass, self)
         self.auto = AutoUnlock(hass, self)
+        self._kontakt_zuletzt: str | None = None  # letzter bekannter Zustand, on oder off
+        self._kontakt_weg: datetime | None = None  # seitdem nicht erreichbar
         self.demo_schloss: str | None = "locked" if esp is None and schloss is None else None
         self._regung_zuletzt: datetime | None = None
         self._regung_warten: list[asyncio.Event] = []
@@ -155,6 +158,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         self._store: Store[dict[str, Any]] = Store(
             hass, STORE_VERSION, f"{DOMAIN}.{entry.entry_id}"
         )
+        self._speichern_geplant = False
         self._abmelden: list[CALLBACK_TYPE] = []
         self._ereignis_hoerer: list[Callable[[g.Ereignis], None]] = []
         self._anlern_frist: CALLBACK_TYPE | None = None
@@ -244,6 +248,8 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
                 async_track_state_change_event(self.hass, self.briefkasten, self._bei_briefkasten)
             )
         if self.kontakt:
+            kontakt = self.hass.states.get(self.kontakt)
+            self._kontakt_zuletzt = kontakt.state if kontakt and kontakt.state in AUF_ZU else None
             self._abmelden.append(
                 async_track_state_change_event(self.hass, self.kontakt, self._bei_kontakt)
             )
@@ -299,7 +305,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
             return None
         try:
             return int(float(zustand.state))
-        except ValueError:
+        except (ValueError, OverflowError):  # auch „nan“ und „inf“
             return None
 
     def esp_da(self) -> bool:
@@ -324,7 +330,16 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         return [e for e in dict.fromkeys((self.bewegung, self.kontakt)) if e]
 
     def _speichern(self) -> None:
-        self._store.async_delay_save(self.verzeichnis.als_dict, SPEICHERN_VERZOEGERUNG)
+        """Spätestens SPEICHERN_VERZOEGERUNG nach der ersten Änderung. Jeder weitere Aufruf
+        schöbe das Schreiben sonst auf, und nach einem Stromausfall fehlte womöglich „scharf“."""
+        if not self._speichern_geplant:
+            self._speichern_geplant = True
+            self._store.async_delay_save(self._zu_speichern, SPEICHERN_VERZOEGERUNG)
+
+    @callback
+    def _zu_speichern(self) -> dict[str, Any]:
+        self._speichern_geplant = False
+        return self.verzeichnis.als_dict()
 
     @callback
     def geaendert(self) -> None:
@@ -536,10 +551,16 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
 
     @callback
     def _bei_kontakt(self, event: Event[EventStateChangedData]) -> None:
-        neu, alt = event.data["new_state"], event.data["old_state"]
-        if neu is None or alt is None:
+        """Der Zustand zählt auch über einen Ausfall des Kontakts hinweg: Ging die Tür in dieser
+        Zeit auf, meldet er sich gleich mit „offen“ zurück."""
+        neu, jetzt = event.data["new_state"], dt_util.utcnow()
+        if neu is None or neu.state not in AUF_ZU:
+            self._kontakt_weg = self._kontakt_weg or jetzt
+            self._vorlauf_pruefen()
             return
-        if alt.state == "off" and neu.state == "on":
+        ausfall = jetzt - self._kontakt_weg if self._kontakt_weg else timedelta(0)
+        alt, self._kontakt_zuletzt, self._kontakt_weg = self._kontakt_zuletzt, neu.state, None
+        if alt == "off" and neu.state == "on":
             vorher = self.vorlauf.auswahl() if self.vorlauf else []
             eintrag = self.verzeichnis.tuer_geoeffnet(
                 dt_util.now(),
@@ -547,6 +568,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
                 self._alarm_leer(),
                 self.anlage.tuer_offen(self.verzeichnis.einstellungen.tuer_nachlauf),
                 self.verzeichnis.anlage.testbetrieb,
+                ausfall=ausfall,
             )
             self.letztes = eintrag
             self.auto.eintrag(eintrag)
@@ -555,9 +577,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
                 self.hass, self._tuer_pruefen(eintrag, vorher), f"{DOMAIN} {eintrag.id}"
             )
         elif (
-            alt.state == "on"
-            and neu.state == "off"
-            and self.verzeichnis.tuer_geschlossen(dt_util.now())
+            alt == "on" and neu.state == "off" and self.verzeichnis.tuer_geschlossen(dt_util.now())
         ):
             self.geaendert()
         self._vorlauf_pruefen()
@@ -856,6 +876,10 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
                     "Test: Alarmanlage scharf, aber nicht vollständig",
                     f"{eintrag.ort} · {uhr}",
                 ),
+                a.AN_AUSFALL: (
+                    "Test: Alarmanlage überwacht nicht alles",
+                    f"{eintrag.ort} · {uhr}",
+                ),
             }.get(eintrag.aktion or "", ("Test: Alarmanlage", uhr))
         return {
             a.AN_ALARM: ("Alarm: Bewegung im Haus!", f"{eintrag.ort} · {uhr}"),
@@ -864,6 +888,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
                 f"{eintrag.ort} · {uhr}. Bei einer weiteren Bewegung wird der Alarm laut.",
             ),
             a.AN_SCHARF: ("Alarmanlage scharf, aber nicht vollständig", f"{eintrag.ort} · {uhr}"),
+            a.AN_AUSFALL: ("Alarmanlage überwacht nicht alles", f"{eintrag.ort} · {uhr}"),
             a.AN_UNSCHARF: ("Alarmanlage unscharf", uhr),
         }.get(eintrag.aktion or "", ("Alarmanlage", uhr))
 
@@ -916,7 +941,7 @@ class PortierCoordinator(DataUpdateCoordinator[g.Verzeichnis]):
         )
         # Anlage: die erste Bewegung, und wenn sie beim Scharfschalten nicht alles überwacht
         hinweis = eintrag.art == g.ANLAGE and (
-            eintrag.aktion == a.AN_BEWEGUNG
+            eintrag.aktion in (a.AN_BEWEGUNG, a.AN_AUSFALL)
             or (eintrag.aktion == a.AN_SCHARF and eintrag.ort is not None)
         )
         if eintrag.art == g.POST:

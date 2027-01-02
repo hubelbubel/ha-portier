@@ -10,9 +10,12 @@ Prüfung auf Sicherheit und Fehler:
 - Dauert das Anlernen zu lange, bricht Portier es auch am Sensor ab.
 - Ist der Tür-ESP beim Scharfschalten nicht erreichbar, steht das in der Mitteilung und im Panel. Dann schaltet kein Finger die Anlage unscharf.
 - Wer den Summer mehrmals kurz hintereinander drückt, löst bei scharfer Anlage keinen Alarm mehr aus.
+- Fällt bei scharfer Anlage ein Melder, der Türkontakt oder der Tür-ESP länger als 5 Minuten aus, kommt eine Mitteilung.
+- Ging die Haustür auf, während der Türkontakt kurz nicht erreichbar war, bewertet Portier das jetzt wie jedes andere Öffnen. Bisher blieb der Alarm dann aus.
 - „Automatisch scharf“: Ein Aussetzer der Ortung schaltet nicht noch einmal scharf, wenn etwa eine Putzhilfe im Haus ist.
 - Die Bilder von vor dem Öffnen enden zuverlässig, sobald jemand zu Hause ist. Bisher fragte Portier die Kamera manchmal weiter ab.
 - In der Nacht der Zeitumstellung stimmen alle Fristen.
+- Ob die Anlage scharf ist, steht jetzt spätestens nach 2 Sekunden auf der Festplatte und übersteht auch einen Stromausfall.
 - Ein gewähltes Handy, das beim Speichern gerade fehlt, bleibt gewählt.
 - ESPHome-Datei: Zweimal „Leise öffnen“ kurz hintereinander verkürzt nicht mehr das nächste Öffnen. Flashen eilt nicht.
 

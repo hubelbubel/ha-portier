@@ -559,6 +559,8 @@ class Verzeichnis:
         leer: bool = False,
         scharf: bool = False,
         test: bool = False,
+        *,
+        ausfall: timedelta = timedelta(0),
     ) -> Ereignis:
         """Türkontakt meldet offen: einordnen und ins Protokoll.
 
@@ -569,7 +571,8 @@ class Verzeichnis:
         hereingekommen ist. Läuft die Anlage nur zur Probe (`test`), geht der Alarm wegen leerem
         Haus vor, denn der ist echt.
         """
-        vorher = self.zugang_vor(zeit)
+        # War der Kontakt so lange weg (`ausfall`), ging die Tür irgendwann in dieser Zeit auf
+        vorher = self.zugang_vor(zeit, TUER_FENSTER + ausfall)
         if vorher is not None:
             return self.ereignis(TUER, zeit, bewertung=TUER_OK, bezug=vorher.id)
         grund = None
@@ -577,7 +580,7 @@ class Verzeichnis:
             grund = GRUND_VERRIEGELT
         elif scharf and not test:
             grund = GRUND_SCHARF
-        elif leer and self.zugang_vor(zeit, LEER_FENSTER) is None:
+        elif leer and self.zugang_vor(zeit, LEER_FENSTER + ausfall) is None:
             grund = GRUND_LEER
         elif scharf:
             grund = GRUND_SCHARF

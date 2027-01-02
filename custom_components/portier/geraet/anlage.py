@@ -22,13 +22,17 @@ AN_SCHARF = "scharf"
 AN_UNSCHARF = "unscharf"
 AN_BEWEGUNG = "bewegung"  # erste Bewegung: nur gemeldet
 AN_ALARM = "alarm"  # weitere Bewegung: Licht und Ton
-ANLAGE_AKTIONEN: tuple[str, ...] = (AN_SCHARF, AN_UNSCHARF, AN_BEWEGUNG, AN_ALARM)
+AN_AUSFALL = "ausfall"  # scharf, aber seit AUSFALL_NACH wird etwas nicht überwacht
+ANLAGE_AKTIONEN: tuple[str, ...] = (AN_SCHARF, AN_UNSCHARF, AN_BEWEGUNG, AN_ALARM, AN_AUSFALL)
 
 # Eine weitere Bewegung in diesem Zeitraum nach der ersten löst den Alarm aus
 BEWEGUNG_FENSTER = timedelta(minutes=10)
 # Derselbe Melder zählt erst nach dieser Zeit als weitere Bewegung. Manche Geräte melden eine
 # Bewegung über zwei Entitäten gleichzeitig.
 BEWEGUNG_ABSTAND = timedelta(seconds=10)
+# So lange darf bei scharfer Anlage ein Melder, der Türkontakt oder der ESP fehlen, bevor eine
+# Nachricht kommt. Kurze Aussetzer im Funk und ein Neustart zählen nicht.
+AUSFALL_NACH = timedelta(minutes=5)
 
 PIN_MUSTER = re.compile(r"\d{4,8}")
 PIN_VERSUCHE = 5  # so viele falsche PINs hintereinander, dann Pause
@@ -91,6 +95,26 @@ class PinSperre:
         self.bis = None
         if self.falsch >= PIN_VERSUCHE:
             self.falsch, self.bis = 0, zeit + PIN_PAUSE
+
+
+@dataclass
+class Ausfaelle:
+    """Was bei scharfer Anlage länger fehlt; jeder Ausfall wird einmal gemeldet."""
+
+    seit: dict[str, datetime] = field(default_factory=dict)
+    gemeldet: set[str] = field(default_factory=set)
+
+    def beginnen(self, bekannt: list[str]) -> None:
+        """Anlage scharf: Was jetzt schon fehlt, stand in der Nachricht dazu."""
+        self.seit, self.gemeldet = {}, set(bekannt)
+
+    def pruefen(self, fehlt: list[str], zeit: datetime) -> list[str]:
+        """Gibt zurück, was jetzt neu zu melden ist."""
+        self.gemeldet &= set(fehlt)
+        self.seit = {f: self.seit.get(f, zeit) for f in fehlt}
+        neu = [f for f in fehlt if f not in self.gemeldet and zeit - self.seit[f] >= AUSFALL_NACH]
+        self.gemeldet.update(neu)
+        return neu
 
 
 @dataclass

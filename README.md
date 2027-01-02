@@ -255,7 +255,7 @@ Wer nicht öffnen darf, bekommt in der Benachrichtigung keinen Knopf „Tür öf
 
 ## Türkontakt
 
-Geht die Tür auf (Kontakt von `off` nach `on`), sucht Portier den neuesten Zugang davor und ordnet das Öffnen ein. Das Foto entsteht sofort, Bewertung, Event und Nachricht erst nach der Wartezeit: So lange darf die Meldung von Finger oder Schloss noch nachkommen.
+Geht die Tür auf (Kontakt von `off` nach `on`, auch mit einem Ausfall dazwischen), sucht Portier den neuesten Zugang davor und ordnet das Öffnen ein. Das Foto entsteht sofort, Bewertung, Event und Nachricht erst nach der Wartezeit: So lange darf die Meldung von Finger oder Schloss noch nachkommen.
 
 | Wartezeit („Auf das Schloss warten“, unter Sicherheit) | Wert |
 |---|---|
@@ -321,6 +321,8 @@ Sie ersetzt keine geprüfte Alarmanlage: Fallen Strom, Netz oder Home Assistant 
 
 In den 3 Minuten nach einem Zugang oder Entriegeln gilt ein Öffnen der Haustür als in Ordnung, auch wenn die Anlage inzwischen scharf ist.
 
+**Ausfälle:** Ist ein gewählter Melder, der Türkontakt oder der Tür-ESP beim Scharfschalten nicht erreichbar, steht das in einer Mitteilung. Fehlt bei scharfer Anlage etwas länger als 5 min oder steht so lange die Haustür offen, kommt einmal „Alarmanlage überwacht nicht alles“. Meldet sich der Türkontakt nach einem Ausfall offen zurück und war davor zu, zählt das als Öffnen der Tür; ein Zugang während des Ausfalls gilt dann mit.
+
 **PIN:** optional, 4 bis 8 Ziffern, nötig zum Unscharfschalten in Panel und Entität, auf Wunsch auch zum Scharfschalten. Nach 5 falschen Eingaben 60 s Pause. Gespeichert wird nur ein Prüfwert. Ohne PIN kann jeder angemeldete Benutzer schalten. PIN vergessen: mit dem Finger unscharf schalten, dann kann ein Administrator eine neue setzen.
 
 **Saugroboter:** Bei jedem Melder lässt sich „Pause bei Saugroboter“ einstellen (ab Werk an). Er zählt nicht, solange eine `vacuum`-Entität `cleaning` oder `returning` meldet, und 2 min danach. Bei solchen Meldern wartet Portier 5 s mit der Bewertung, weil sie den Roboter oft vor seiner Statusmeldung sehen. In dieser Zeit ist das Haus innen schwächer überwacht, die Haustür nicht.
@@ -355,7 +357,7 @@ In den 3 Minuten nach einem Zugang oder Entriegeln gilt ein Öffnen der Haustür
 | Lautstärke | 10–100 %, ab Werk 60 %; danach wie vorher |
 | Musik, die gerade lief | läuft nicht von selbst weiter |
 
-Event `event.portier_ereignis` mit Typ `anlage`, `aktion` (`scharf`, `unscharf`, `bewegung`, `alarm`), `ort` (Name des Melders) und `testbetrieb`.
+Event `event.portier_ereignis` mit Typ `anlage`, `aktion` (`scharf`, `unscharf`, `bewegung`, `alarm`, `ausfall`), `ort` (Name des Melders oder was fehlt) und `testbetrieb`.
 
 ## Briefkasten
 

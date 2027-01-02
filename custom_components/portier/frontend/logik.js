@@ -369,6 +369,8 @@ function anlageEintrag(e) {
       return { titel: "Alarm: Bewegung im Haus", unter: `${e.ort || "Bewegungsmelder"} · Alarmanlage ausgelöst`, ton: "warn" };
     case "bewegung":
       return { titel: "Bewegung im Haus", unter: `${e.ort || "Bewegungsmelder"} · nur gemeldet`, ton: "warn" };
+    case "ausfall":
+      return { titel: "Alarmanlage überwacht nicht alles", unter: e.ort || "Ein Gerät fehlt", ton: "warn" };
     case "scharf":
       return { titel: "Alarmanlage scharf", unter: `${wer || "Automatisch, niemand zu Hause"}${e.ort ? ` · ${e.ort}` : ""}`, ton: "neutral" };
     default:

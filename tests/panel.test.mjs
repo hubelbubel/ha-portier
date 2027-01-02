@@ -307,3 +307,8 @@ test("Auto-Unlock im Protokoll und in der Liste der Heimkehrer", () => {
   assert.equal(autoErgebnis("zu_schwach", -78), "Nicht geöffnet, Signal zu schwach (−78 dBm)");
   for (const { schritte } of Object.values(GERAETE)) assert.ok(schritte.some((x) => x.includes("„Portier“")));
 });
+
+test("Alarmanlage: Ausfall eines Melders im Protokoll", () => {
+  const b = beschreibung({ art: "anlage", aktion: "ausfall", ort: "Flur nicht erreichbar" });
+  assert.deepEqual([b.titel, b.unter, b.ton], ["Alarmanlage überwacht nicht alles", "Flur nicht erreichbar", "warn"]);
+});

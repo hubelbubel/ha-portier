@@ -41,6 +41,7 @@ from homeassistant.helpers.event import (
     async_call_later,
     async_track_state_change_event,
     async_track_state_change_filtered,
+    async_track_time_interval,
 )
 from homeassistant.util import dt as dt_util
 
@@ -64,6 +65,7 @@ ROBOTER_PRUEFEN = 5
 AUTOMATISCH_NACH = 300  # Sekunden, die das Haus leer sein muss (Ortung springt manchmal)
 PRUEFT_RESERVE = 15  # Sekunden: Kommt keine Bewertung der Tür, löst die Anlage trotzdem aus
 TEST_DAUER = 10  # Sekunden
+AUSFALL_TAKT = timedelta(minutes=1)
 
 
 def _fehler(schluessel: str) -> ServiceValidationError:
@@ -82,6 +84,8 @@ class Alarmanlage:
         self._quelle: str | None = None  # QUELLE_HA oder None: von selbst scharf geworden
         self.bewegungen = a.Bewegungen()
         self.pin_sperre = a.PinSperre()
+        self.ausfaelle = a.Ausfaelle()
+        self._ausfall_takt: CALLBACK_TYPE | None = None
         self.pausiert = 0  # wegen eines Saugroboters übergangene Bewegungen, für die Diagnose
         self.lampen = Lampen(hass, portier.config_entry)
         self.ton = Ton(hass, portier.config_entry)
@@ -113,6 +117,9 @@ class Alarmanlage:
         self._roboter_beobachtet = async_track_state_change_filtered(
             self.hass, TrackStates(False, set(), {SAUGROBOTER}), self._bei_roboter
         ).async_remove
+        self._ausfall_takt = async_track_time_interval(
+            self.hass, self._ausfall_pruefen, AUSFALL_TAKT
+        )
         self._beobachten()
 
     async def beenden(self) -> None:
@@ -124,6 +131,9 @@ class Alarmanlage:
         if self._roboter_beobachtet:
             self._roboter_beobachtet()
             self._roboter_beobachtet = None
+        if self._ausfall_takt:
+            self._ausfall_takt()
+            self._ausfall_takt = None
         await self.signale_beenden()
 
     async def signale_beenden(self, _event: Event | None = None) -> None:
@@ -245,12 +255,14 @@ class Alarmanlage:
         self._wechseln(a.SCHARF)
         self.bewegungen.vergessen()
         self.daten.scharf = True
+        fehlt = self.probleme()
+        self.ausfaelle.beginnen(fehlt)
         self.portier.ereignis_eintragen(
             g.ANLAGE,
             aktion=a.AN_SCHARF,
             quelle=self._quelle,
             wer=self.durch,
-            ort=", ".join(self.probleme()) or None,
+            ort=", ".join(fehlt) or None,
         )
 
     async def unscharf_schalten(self, pin: str | None, context: Context | None = None) -> None:
@@ -476,6 +488,15 @@ class Alarmanlage:
         if not self.portier.esp_da():
             texte.append("Fingerabdruck-ESP nicht erreichbar")
         return texte
+
+    @callback
+    def _ausfall_pruefen(self, _jetzt: datetime) -> None:
+        """Fällt etwas aus, während die Anlage scharf ist, merkt es sonst niemand. Das gilt auch
+        für eine Haustür, die nach einem Neustart von Home Assistant offen steht."""
+        if self.zustand == a.SCHARF and (
+            neu := self.ausfaelle.pruefen(self.probleme(), dt_util.utcnow())
+        ):
+            self.portier.ereignis_eintragen(g.ANLAGE, aktion=a.AN_AUSFALL, ort=", ".join(neu))
 
     def stand(self) -> dict[str, Any]:
         return {

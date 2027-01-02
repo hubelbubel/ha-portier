@@ -417,3 +417,125 @@ def test_demo_haengt_nicht_von_der_uhrzeit_ab() -> None:
     for minute in range(24 * 60):
         jetzt = datetime(2027, 1, 2, minute // 60, minute % 60, tzinfo=BERLIN)
         assert g.demo(jetzt).fehlversuche(jetzt) == 0
+
+
+# --- Türkontakt oder Melder fällt aus ---------------------------------------------------------
+
+
+async def test_tuer_waehrend_des_ausfalls_geoeffnet(
+    hass: HomeAssistant,
+    p: PortierCoordinator,  # noqa: F811
+    nachrichten: list[ServiceCall],  # noqa: F811
+) -> None:
+    await p.anlage.scharf_schalten(None)
+    await setzen(hass, KONTAKT, "unavailable")
+    await setzen(hass, KONTAKT, "off")
+    assert p.anlage.zustand == a.SCHARF  # nur ein Aussetzer
+    await setzen(hass, KONTAKT, "unavailable")
+    await setzen(hass, KONTAKT, "unknown")
+    await setzen(hass, KONTAKT, "on")
+    assert p.anlage.zustand == a.ALARM
+    assert len(nachrichten) == 1
+
+
+async def test_offene_tuer_ist_nach_dem_ausfall_nicht_neu_offen(
+    hass: HomeAssistant,
+    p: PortierCoordinator,  # noqa: F811
+) -> None:
+    await setzen(hass, KONTAKT, "on")
+    await p.anlage.scharf_schalten(None)
+    await setzen(hass, KONTAKT, "unavailable")
+    await setzen(hass, KONTAKT, "on")
+    assert p.anlage.zustand == a.SCHARF
+    await setzen(hass, KONTAKT, "unavailable")
+    await setzen(hass, KONTAKT, "off")
+    assert next(e for e in p.verzeichnis.ereignisse if e.art == g.TUER).dauer is not None
+
+
+async def test_zugang_waehrend_des_ausfalls_zaehlt(
+    hass: HomeAssistant,
+    p: PortierCoordinator,  # noqa: F811
+    uhr: Uhr,  # noqa: F811
+    nachrichten: list[ServiceCall],  # noqa: F811
+) -> None:
+    await setzen(hass, SCHLOSS, "locked")
+    await setzen(hass, KONTAKT, "unavailable")
+    p.ereignis_eintragen(g.ZUGANG, 1)
+    await uhr(1200)
+    await setzen(hass, KONTAKT, "on")
+    assert next(e for e in p.verzeichnis.ereignisse if e.art == g.TUER).bewertung == g.TUER_OK
+    assert nachrichten == []
+
+
+async def test_kontakt_nach_dem_neustart_zuerst_unbekannt(
+    hass: HomeAssistant,
+    p: PortierCoordinator,  # noqa: F811
+    uhr: Uhr,  # noqa: F811
+    nachrichten: list[ServiceCall],  # noqa: F811
+) -> None:
+    """Ob die Tür schon vorher offen war, weiß dann niemand: kein Alarm, aber nach 5 min ein Hinweis."""
+    await p.anlage.scharf_schalten(None)
+    hass.states.async_set(KONTAKT, "unavailable")
+    assert await hass.config_entries.async_reload(p.config_entry.entry_id)
+    await hass.async_block_till_done()
+    neu = p.config_entry.runtime_data
+    await setzen(hass, KONTAKT, "on")
+    assert neu.anlage.zustand == a.SCHARF
+    for _ in range(7):
+        await uhr(60)
+    assert [n.data["title"] for n in nachrichten] == ["Alarmanlage überwacht nicht alles"]
+    assert nachrichten[0].data["message"].startswith("Haustür offen")
+
+
+async def test_ausfall_eines_melders_einmal_melden(
+    hass: HomeAssistant,
+    p: PortierCoordinator,  # noqa: F811
+    uhr: Uhr,  # noqa: F811
+    nachrichten: list[ServiceCall],  # noqa: F811
+) -> None:
+    async def minuten(anzahl: int) -> None:
+        for _ in range(anzahl):
+            await uhr(60)
+
+    hass.states.async_set(FLUR, "unavailable")
+    await minuten(10)
+    assert nachrichten == []  # unscharf: egal
+    await p.anlage.scharf_schalten(None)
+    await hass.async_block_till_done()
+    assert len(nachrichten) == 1  # steht schon in der Nachricht beim Scharfschalten
+    await minuten(10)
+    assert len(nachrichten) == 1
+    hass.states.async_set(FLUR, "off")
+    await minuten(1)
+    hass.states.async_set(FLUR, "unavailable")
+    await minuten(4)
+    assert len(nachrichten) == 1
+    await minuten(10)
+    assert len(nachrichten) == 2
+    assert nachrichten[1].data["title"] == "Alarmanlage überwacht nicht alles"
+    assert p.anlage.zustand == a.SCHARF
+
+
+# --- Stromausfall --------------------------------------------------------------------------------
+
+
+async def test_scharf_ist_nach_zwei_sekunden_gespeichert_auch_wenn_viel_passiert(
+    hass: HomeAssistant,
+    p: PortierCoordinator,  # noqa: F811
+    uhr: Uhr,  # noqa: F811
+    hass_storage: dict[str, Any],
+) -> None:
+    await uhr(5)
+    schluessel = f"portier.{p.config_entry.entry_id}"
+    assert hass_storage[schluessel]["data"]["anlage"]["scharf"] is False
+    await p.anlage.scharf_schalten(None)
+    for _ in range(3):
+        await uhr(1)
+        p.geaendert()
+    assert hass_storage[schluessel]["data"]["anlage"]["scharf"] is True
+
+
+async def test_unsinnige_zahlen_vom_esp(hass: HomeAssistant, loaded: MockConfigEntry, esp: Esp) -> None:
+    for wert in ("nan", "inf", "-inf", "unknown", "abc"):
+        esp.setzen(hass, "kapazitaet", wert)
+        assert portier(loaded).stand()["kapazitaet"] == 200

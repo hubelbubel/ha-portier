@@ -179,20 +179,21 @@ Geöffnet wird nur, wenn alles zusammenkommt:
 
 | Bedingung | Wert |
 |---|---|
-| Home Assistant meldet die Person als heimgekommen | höchstens 10 Minuten her |
+| Home Assistant meldet die Person als heimgekommen | höchstens 10 Minuten her (2–30 einstellbar) |
 | Sie war vorher weg | mindestens 5 Minuten (3–60 einstellbar) |
 | Der ESP hat ihr Gerät vorher nicht gesehen | mindestens 3 Minuten lang. Ein Handy, das im Flur liegen blieb, öffnet also nicht |
 | Das Gerät ist jetzt nah | ab −70 dBm (−50 bis −85 einstellbar) |
-| Die Tür ist zu und war es auch | kein Öffnen in den 3 Minuten, bevor das Gerät auftaucht, und danach; beim eigenen Finger 15 Minuten |
+| Die Tür ist zu und war es auch | kein Öffnen in den 3 Minuten, bevor das Gerät auftaucht, und danach; beim eigenen Finger 15 Minuten und immer, wenn er nach der Heimkehr kam |
 | Noch nicht geöffnet | einmal je Heimkehr; kommen zwei zusammen, genügt einmal |
 
-Ob zuerst die Ortung oder das Bluetooth-Signal da ist, spielt keine Rolle.
+Ob zuerst die Ortung oder das Bluetooth-Signal da ist, spielt keine Rolle. Ist das Gerät zuerst an der Tür, wartet Portier bis zu 10 Minuten auf die Ortung.
 
 | Einstellung (unter Sicherheit) | Wirkung |
 |---|---|
 | Testmodus (ab Werk an) | Statt zu öffnen kommt „Test: Jetzt würde ich für … aufmachen“. Der Eintrag im Protokoll zählt nicht als Zugang. Öffnet die Nuki-App die Tür, kommt die Nachricht trotzdem |
 | Was tun? | „Öffnen“ zieht die Falle, „Nur aufschließen“ nicht |
 | Ab welcher Signalstärke | Darunter steht, wie stark die Geräte gerade zu sehen sind |
+| Nach der Heimkehr bereit | So lange nach der Rückkehr in die Zuhause-Zone darf die Tür noch aufgehen, 2 bis 30 Minuten, ab Werk 10. Kürzer ist sicherer. Zu kurz wird es, wenn die Zone groß ist oder man erst parkt und auslädt |
 | Letzte Heimkehr | die letzten 5 Ergebnisse, auch warum nicht geöffnet wurde |
 
 Ist der Testmodus aus, Auto-Unlock in der Nuki-App ausschalten, sonst öffnen beide.
@@ -202,7 +203,7 @@ Ist der Testmodus aus, Auto-Unlock in der Nuki-App ausschalten, sonst öffnen be
 | Ortung | kommt aus der Person in Home Assistant, also vom iPhone. Kommt jemand nur mit der Uhr heim, während das iPhone zu Hause liegt, bleibt die Tür zu |
 | Home Assistant | muss laufen. Finger funktionieren auch ohne |
 | Ungenaue Ortung | Meldet Home Assistant jemanden fälschlich als weg und wieder da, während sein Gerät außer Reichweite der Tür im Haus war, kann die Tür aufgehen, wenn es danach in ihre Nähe kommt |
-| Missbrauch | Bluetooth-Signale lassen sich aufzeichnen, nachahmen oder verlängern. Deshalb reicht das Signal nie allein. In den 10 Minuten nach einer echten Heimkehr, bei der die Tür noch nicht geöffnet wurde, schützt aber nur noch das Signal. Auto-Unlock ist bequem, nicht so sicher wie der Finger |
+| Missbrauch | Bluetooth-Signale lassen sich aufzeichnen, nachahmen oder verlängern. Deshalb reicht das Signal nie allein. In der eingestellten Zeit (ab Werk 10 Minuten) nach einer echten Heimkehr, bei der die Tür noch nicht geöffnet wurde, schützt aber nur noch das Signal. Auto-Unlock ist bequem, nicht so sicher wie der Finger |
 | Alarmanlage | Öffnet Auto-Unlock, wird sie unscharf wie bei jedem Öffnen am Schloss |
 | Arbeitsspeicher | Die Suche nach Bluetooth läuft für das Nuki ohnehin dauernd, dazu kommen wenige Hundert Byte. Nach dem Flashen Tiefststand und Neustarts unter Sicherheit beobachten |
 

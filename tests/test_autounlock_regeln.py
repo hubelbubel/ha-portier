@@ -142,6 +142,33 @@ def test_nicht_nah_genug(haus: Haus) -> None:
     assert haus.ble(-50) == []
 
 
+@pytest.mark.parametrize("fenster", [2, 10, 30])
+def test_zeit_nach_der_heimkehr_einstellbar(fenster: int) -> None:
+    for spaet, erwartet in ((-0.5, [u.AUFMACHEN]), (0.5, [])):
+        h = Haus(fenster=fenster)
+        h.ort(False)
+        h.nach(30).ort(True)
+        ablauf = h.nach(fenster + spaet).pruefen()
+        assert ablauf == ([] if spaet < 0 else [u.NICHT_GESEHEN])
+        assert h.ble(-60) == erwartet
+
+
+def test_kurze_zeit_wartet_trotzdem_auf_die_ortung() -> None:
+    h = Haus(fenster=2)
+    h.ort(False)
+    h.nach(30).ble(-60)
+    assert h.nach(6).ort(True) == [u.AUFMACHEN]
+
+
+def test_finger_nach_der_heimkehr_zaehlt_die_ganze_zeit() -> None:
+    """Mit dem Finger hinein, das Handy kommt erst 24 Minuten später an der Tür vorbei."""
+    h = Haus(fenster=30)
+    h.ort(False)
+    h.nach(30).ort(True)
+    h.nach(1).auf(ALEX)
+    assert h.nach(24).ble(-60) == [u.SCHON_OFFEN]
+
+
 def test_ortung_bleibt_aus_dann_neue_heimkehr(haus: Haus) -> None:
     """Nur vorbeigegangen (oder das Signal abgespielt): bleibt zu, die echte Heimkehr zählt."""
     haus.ble(-60)

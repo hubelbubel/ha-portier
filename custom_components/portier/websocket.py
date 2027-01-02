@@ -357,6 +357,9 @@ async def ws_auto_bewohner(
         probatio.Optional("abwesend"): probatio.All(
             int, probatio.Range(min=u.ABWESEND_MIN, max=u.ABWESEND_MAX)
         ),
+        probatio.Optional("fenster"): probatio.All(
+            int, probatio.Range(min=u.FENSTER_MIN, max=u.FENSTER_MAX)
+        ),
     }
 )
 @websocket_api.require_admin

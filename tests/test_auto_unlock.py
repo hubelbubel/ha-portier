@@ -316,6 +316,11 @@ async def test_websocket_und_rechte(
         10,
     )
     assert not (await senden(type="portier/auto/einstellungen", schwelle=-10))["success"]
+    assert p.verzeichnis.auto.fenster == 10  # wie vor der Einstellung
+    for minuten, erlaubt in ((3, True), (1, False), (31, False)):
+        antwort = await senden(type="portier/auto/einstellungen", fenster=minuten)
+        assert antwort["success"] is erlaubt
+    assert g.Verzeichnis.aus_dict(p.verzeichnis.als_dict()).auto.fenster == 3
     assert (await senden(type="portier/auto/bewohner", person_id=alex.id, ha_person="person.sam"))[
         "success"
     ]

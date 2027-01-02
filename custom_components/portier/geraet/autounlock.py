@@ -23,9 +23,11 @@ AKTIONEN: tuple[str, ...] = (OEFFNEN, AUFSCHLIESSEN)
 
 SCHWELLE_MIN, SCHWELLE_MAX = -95, -40  # dBm
 ABWESEND_MIN, ABWESEND_MAX = 3, 60  # Minuten
+FENSTER_MIN, FENSTER_MAX = 2, 30  # Minuten
 
-# Ortung und Bluetooth dürfen so weit auseinanderliegen
-FENSTER = timedelta(minutes=10)
+# Ist das Gerät zuerst an der Tür, darf die Ortung so lange nachhinken. Andersherum gilt die
+# Einstellung `fenster`
+ORTUNG_SPAETER = timedelta(minutes=10)
 # So lange muss der ESP das Gerät vorher nicht gesehen haben
 LUECKE = timedelta(minutes=3)
 # War die Tür so kurz vor dem Auftauchen schon offen, ist nichts mehr zu tun. Beim eigenen Finger
@@ -51,6 +53,7 @@ class AutoDaten:
     aktion: str = OEFFNEN
     schwelle: int = -70  # dBm: ab hier gilt ein Gerät als an der Tür
     abwesend: int = 5  # Minuten, die jemand mindestens weg gewesen sein muss
+    fenster: int = 10  # Minuten nach der Heimkehr, in denen die Tür noch aufgehen darf
 
 
 def signale(text: str | None) -> dict[int, int] | None:
@@ -155,17 +158,21 @@ class Waechter:
         if lage.erledigt or lage.weg_seit is None:
             return None
         if lage.daheim_seit is None:
-            zu_alt = lage.erschienen is not None and jetzt - lage.erschienen > FENSTER
+            zu_alt = lage.erschienen is not None and jetzt - lage.erschienen > ORTUNG_SPAETER
             return ORT_FEHLT if zu_alt else None
         if lage.daheim_seit - lage.weg_seit < timedelta(minutes=daten.abwesend):
             return ZU_KURZ
-        zu_spaet = jetzt - lage.daheim_seit > FENSTER
+        zu_spaet = jetzt - lage.daheim_seit > timedelta(minutes=daten.fenster)
         if lage.erschienen is None:
             return NICHT_GESEHEN if zu_spaet else None
         if (
             tuer_offen
             or (self._offen is not None and self._offen >= lage.erschienen - OFFEN_DAVOR)
-            or (lage.zugang is not None and lage.zugang >= lage.erschienen - SELBST_DAVOR)
+            # Wer seit der Heimkehr selbst geöffnet hat, ist drin, egal wie lange das her ist
+            or (
+                lage.zugang is not None
+                and lage.zugang >= min(lage.erschienen - SELBST_DAVOR, lage.daheim_seit)
+            )
         ):
             return SCHON_OFFEN
         if zu_spaet:

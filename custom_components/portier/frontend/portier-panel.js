@@ -931,6 +931,7 @@ class PortierPanel extends HTMLElement {
       ${wahl("Was tun?", "Öffnen zieht auch die Falle, die Tür springt auf", "aktion", [["oeffnen", "Öffnen"], ["aufschliessen", "Nur aufschließen"]])}
       ${wahl("Ab welcher Signalstärke", "Näher an 0 heißt: näher an der Tür", "schwelle", mit([-50, -55, -60, -65, -70, -75, -80, -85], a.schwelle).reverse().map((x) => [x, `−${-x} dBm`]))}
       ${wahl("Mindestens weg gewesen", "Kürzere Wege zählen nicht als Heimkommen", "abwesend", mit([3, 5, 10, 15, 30, 60], a.abwesend).map((x) => [x, `${x} min`]))}
+      ${wahl("Nach der Heimkehr bereit", "So lange nach der Rückkehr in die Zuhause-Zone darf die Tür aufgehen. Kürzer ist sicherer", "fenster", mit([2, 3, 5, 10, 15, 20, 30], a.fenster).map((x) => [x, `${x} min`]))}
       <p class="leise" data-handy-signal style="margin:0;padding:12px 0;font-size:13px;line-height:1.4">${esc(this._handySignal())}</p>
       ${probleme.map((p) => `<p role="alert" style="margin:0;padding:0 0 12px;font-size:13px;line-height:1.4;color:var(--ds-error)">${esc(p)}</p>`).join("")}</section>`;
     if (a.letzte.length) {

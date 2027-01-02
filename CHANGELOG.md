@@ -2,6 +2,8 @@
 
 ## 0.15.3 – 02.01.2027
 
+- Auto-Unlock: Unter Sicherheit stellst du mit „Nach der Heimkehr bereit“ ein, wie lange nach der Rückkehr in die Zuhause-Zone die Tür noch aufgehen darf, 2 bis 30 Minuten. Bisher waren es fest 10, das bleibt der Standard.
+
 Prüfung auf Sicherheit und Fehler:
 
 - Der Alarm kommt jetzt auch, wenn die Kamera abstürzt, der Speicher voll ist oder der Eintrag im Protokoll gerade gelöscht wird. Bisher konnte dann die Mitteilung ausbleiben.
